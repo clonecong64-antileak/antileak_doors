@@ -908,8 +908,80 @@ SecPlayer:AddSwitch("Hiện nút nhảy", false, function(S)
     if Functions.RefreshJumpWidget then Functions.RefreshJumpWidget() end
 end)
 
+-- Tự lưu vị trí / trạng thái các nút nổi (tab Tiện ích của thư viện không lưu được)
+local WidgetStore = { Data = {}, Ready = false, Switches = {}, LockSwitches = {}, Pending = false }
+do
+    local HttpService = CloneRef(game:GetService("HttpService"))
+    local FSReady = typeof(isfile) == "function" and typeof(readfile) == "function" and typeof(writefile) == "function"
+    local InFolder = false
+    pcall(function() InFolder = typeof(isfolder) == "function" and isfolder(HubFolder) end)
+    local File = InFolder and (HubFolder .. "/Widgets.json") or "CourierCatHub_Widgets.json"
+
+    function WidgetStore.Load()
+        if not FSReady then return end
+        pcall(function()
+            if isfile(File) then
+                local D = HttpService:JSONDecode(readfile(File))
+                if type(D) == "table" then WidgetStore.Data = D end
+            end
+        end)
+    end
+
+    function WidgetStore.Save()
+        if not FSReady or WidgetStore.Pending then return end
+        WidgetStore.Pending = true
+        task.delay(0.4, function()
+            WidgetStore.Pending = false
+            pcall(function() writefile(File, HttpService:JSONEncode(WidgetStore.Data)) end)
+        end)
+    end
+
+    function WidgetStore.Entry(Id)
+        local E = WidgetStore.Data[Id]
+        if type(E) ~= "table" then E = {}; WidgetStore.Data[Id] = E end
+        return E
+    end
+
+    function WidgetStore.SetFlag(Id, Key, Value)
+        if not WidgetStore.Ready then return end
+        WidgetStore.Entry(Id)[Key] = Value
+        WidgetStore.Save()
+    end
+
+    function WidgetStore.SetPos(Id, Pos)
+        WidgetStore.Entry(Id).Pos = { Pos.X.Scale, Pos.X.Offset, Pos.Y.Scale, Pos.Y.Offset }
+        WidgetStore.Save()
+    end
+
+    function WidgetStore.GetPos(Id)
+        local E = WidgetStore.Data[Id]
+        local P = type(E) == "table" and E.Pos
+        if type(P) == "table" and type(P[1]) == "number" and type(P[2]) == "number"
+            and type(P[3]) == "number" and type(P[4]) == "number" then
+            return UDim2.new(P[1], P[2], P[3], P[4])
+        end
+    end
+
+    function WidgetStore.Restore()
+        for Id, E in pairs(WidgetStore.Data) do
+            if type(E) == "table" then
+                local Lock = WidgetStore.LockSwitches[Id]
+                if E.Lock and Lock then pcall(function() Lock:Set(true) end) end
+                local Show = WidgetStore.Switches[Id]
+                if E.On and Show then pcall(function() Show:Set(true) end) end
+            end
+        end
+    end
+    WidgetStore.Load()
+end
+
 local Widgets = {}
 local WidgetLock = { Jump = false, ThirdPerson = false, WallPass = false, ESPMute = false, Freecam = false, Fly = false }
+
+function WidgetStore.SetLock(Id, S)
+    WidgetLock[Id] = S and true or false
+    WidgetStore.SetFlag(Id, "Lock", S and true or false)
+end
 
 local function RefreshWidget(Id)
     local W = Widgets[Id]
@@ -926,6 +998,7 @@ local function SetWidget(Id, Enabled, Title, YOffset, Getter, Toggle)
         if Old.Button then Old.Button:Destroy() end
         Widgets[Id] = nil
     end
+    WidgetStore.SetFlag(Id, "On", Enabled and true or false)
     if not Enabled then return end
 
     local Raw = Title
@@ -933,7 +1006,7 @@ local function SetWidget(Id, Enabled, Title, YOffset, Getter, Toggle)
     local Btn = Instance.new("TextButton")
     Btn.Name = "Widget_" .. Id
     Btn.Size = UDim2.fromOffset(150, 34)
-    Btn.Position = UDim2.new(1, -170, 0.4, YOffset)
+    Btn.Position = WidgetStore.GetPos(Id) or UDim2.new(1, -170, 0.4, YOffset)
     Btn.TextColor3 = Color3.new(1, 1, 1)
     Btn.Font = Enum.Font.GothamBold; Btn.TextSize = 14
     Btn.BorderSizePixel = 0; Btn.AutoButtonColor = true; Btn.Active = true; Btn.ZIndex = 50
@@ -952,6 +1025,7 @@ local function SetWidget(Id, Enabled, Title, YOffset, Getter, Toggle)
                 if Input.UserInputState == Enum.UserInputState.End then
                     EndConn:Disconnect()
                     Dragging = false
+                    if Moved then WidgetStore.SetPos(Id, Btn.Position) end
                     if not Moved then
                         Toggle()
                         RefreshWidget(Id)
@@ -1071,7 +1145,7 @@ local SecUtilJump  = MakeSection(Tabs.Utility, "Nút nhảy", true)
 local SecUtilThird = MakeSection(Tabs.Utility, "Góc nhìn 3", false)
 local SecUtilWall  = MakeSection(Tabs.Utility, "Xuyên tường", false)
 
-SecUtilJump:AddSwitch("Nút nhảy", false, function(S)
+WidgetStore.Switches.Jump = SecUtilJump:AddSwitch("Nút nhảy", false, function(S)
     SetWidget("Jump", S, "Nút nhảy", 0,
         function() return State.EnableCharacterJump end,
         function()
@@ -1080,11 +1154,11 @@ SecUtilJump:AddSwitch("Nút nhảy", false, function(S)
         end)
 end)
 
-SecUtilJump:AddSwitch("Khoá nút nhảy", false, function(S)
-    WidgetLock.Jump = S
+WidgetStore.LockSwitches.Jump = SecUtilJump:AddSwitch("Khoá nút nhảy", false, function(S)
+    WidgetStore.SetLock("Jump", S)
 end)
 
-SecUtilThird:AddSwitch("Nút góc nhìn 3", false, function(S)
+WidgetStore.Switches.ThirdPerson = SecUtilThird:AddSwitch("Nút góc nhìn 3", false, function(S)
     SetWidget("ThirdPerson", S, "Góc nhìn 3", 44,
         function() return State.ThirdPerson end,
         function()
@@ -1093,8 +1167,8 @@ SecUtilThird:AddSwitch("Nút góc nhìn 3", false, function(S)
         end)
 end)
 
-SecUtilThird:AddSwitch("Khoá nút góc nhìn", false, function(S)
-    WidgetLock.ThirdPerson = S
+WidgetStore.LockSwitches.ThirdPerson = SecUtilThird:AddSwitch("Khoá nút góc nhìn", false, function(S)
+    WidgetStore.SetLock("ThirdPerson", S)
 end)
 
 SecUtilWall:AddSwitch("Xuyên tường", false, function(S)
@@ -1106,14 +1180,14 @@ SecUtilWall:AddSlider("Tốc độ xuyên", 1, 2.5, 2.25, function(v)
     State.WallPassSpeed = v
 end, 2)
 
-SecUtilWall:AddSwitch("Nút xuyên tường", false, function(S)
+WidgetStore.Switches.WallPass = SecUtilWall:AddSwitch("Nút xuyên tường", false, function(S)
     SetWidget("WallPass", S, "Xuyên tường", 88,
         function() return State.WallPass end,
         function() State.WallPass = not State.WallPass end)
 end)
 
-SecUtilWall:AddSwitch("Khoá nút xuyên tường", false, function(S)
-    WidgetLock.WallPass = S
+WidgetStore.LockSwitches.WallPass = SecUtilWall:AddSwitch("Khoá nút xuyên tường", false, function(S)
+    WidgetStore.SetLock("WallPass", S)
 end)
 
 
@@ -1158,27 +1232,27 @@ do
         State.FlySpeed = v
     end)
 
-    SecUtilFlyChar:AddSwitch("Nút bay", false, function(S)
+    WidgetStore.Switches.Fly = SecUtilFlyChar:AddSwitch("Nút bay", false, function(S)
         SetWidget("Fly", S, "Bay", 132,
             function() return State.Fly end,
             function() Functions.SetCharFly(not State.Fly) end)
     end)
 
-    SecUtilFlyChar:AddSwitch("Khoá nút bay", false, function(S)
-        WidgetLock.Fly = S
+    WidgetStore.LockSwitches.Fly = SecUtilFlyChar:AddSwitch("Khoá nút bay", false, function(S)
+        WidgetStore.SetLock("Fly", S)
     end)
 end
 
 do
     local SecUtilFly = MakeSection(Tabs.Utility, "Freecam", false)
-    SecUtilFly:AddSwitch("Nút Freecam", false, function(S)
+    WidgetStore.Switches.Freecam = SecUtilFly:AddSwitch("Nút Freecam", false, function(S)
         SetWidget("Freecam", S, "Freecam", 176,
             function() return State.Freecam end,
             function() Functions.SetFreecam(not State.Freecam) end)
         if not S and State.Freecam then Functions.SetFreecam(false) end
     end)
-    SecUtilFly:AddSwitch("Khoá nút Freecam", false, function(S)
-        WidgetLock.Freecam = S
+    WidgetStore.LockSwitches.Freecam = SecUtilFly:AddSwitch("Khoá nút Freecam", false, function(S)
+        WidgetStore.SetLock("Freecam", S)
     end)
 end
 SecPlayer:AddSwitch("Nhảy vô hạn", false, function(S) State.InfiniteJumps = S end)
@@ -1849,7 +1923,7 @@ function Functions.SetFreecamESPOff(On)
     for _, Key in ipairs(ESPOrder) do SyncESP(Key) end
 end
 
-SecUtilESP:AddSwitch("Nút tắt ESP", false, function(S)
+WidgetStore.Switches.ESPMute = SecUtilESP:AddSwitch("Nút tắt ESP", false, function(S)
     SetWidget("ESPMute", S, "Tắt ESP", 132,
         function() return Globals.ESPMuteOn end,
         function() SetESPMute(not Globals.ESPMuteOn) end)
@@ -1859,8 +1933,8 @@ SecUtilESP:AddSwitch("Nút tắt ESP", false, function(S)
     end
 end)
 
-SecUtilESP:AddSwitch("Khoá nút tắt ESP", false, function(S)
-    WidgetLock.ESPMute = S
+WidgetStore.LockSwitches.ESPMute = SecUtilESP:AddSwitch("Khoá nút tắt ESP", false, function(S)
+    WidgetStore.SetLock("ESPMute", S)
 end)
 
 for _, Key in ipairs(ESPOrder) do
@@ -3286,20 +3360,10 @@ end
 local LoadTime = math.floor((tick() - LoadStart) * 1000) / 1000
 task.spawn(function()
     task.wait(1)
+    pcall(WidgetStore.Restore)
+    task.wait(0.5)
+    WidgetStore.Ready = true
     Globals.MuteNotify = false
     Functions.Notify("✅ CourierCat Hub đã load", ("Thời gian: %ss"):format(LoadTime), "success")
-end)
-task.spawn(function()
-    local Team = {
-        { "@courier cat", "Người làm script" },
-        { "@cgcommandx", "Hỗ trợ" },
-        { "@T4T", "Hỗ trợ" },
-    }
-    task.wait(1.5)
-    for _, M in ipairs(Team) do
-        while Globals.MuteNotify do task.wait(0.2) end
-        Functions.Notify(M[1], M[2], "info")
-        task.wait(1)
-    end
 end)
 return ESP

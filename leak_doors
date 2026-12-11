@@ -1,1 +1,3379 @@
+local AuthorName
+do
+    local Ok, Env = pcall(function() return getgenv() end)
+    local FromEnv = Ok and type(Env) == "table" and rawget(Env, "AuthorName") or nil
+    local FromG = type(_G) == "table" and rawget(_G, "AuthorName") or nil
+    AuthorName = FromEnv or FromG or "Courier cat"
+end
 
+local LoadStart = tick()
+local function SafeLoad(Url)
+    local Ok, Res = pcall(function() return loadstring(game:HttpGet(Url))() end)
+    if not Ok or Res == nil then
+        return nil
+    end
+    return Res
+end
+local UILibrary = SafeLoad("https://raw.githubusercontent.com/congkun432-ops/CongSkibidiHub/refs/heads/main/menu_raw")
+local ESP = SafeLoad("https://raw.githubusercontent.com/clonecong64-antileak/antileak_doors/refs/heads/main/esp_lib.luau")
+if not UILibrary or not ESP then return end
+
+local ModuleBase = (getgenv and getgenv().CourierCatModuleBase)
+    or "https://raw.githubusercontent.com/clonecong64-antileak/antileak_doors/refs/heads/main/modules/"
+
+local ModuleManifest = {
+    ObjectHandler = { File = "ojb.luau", Api = 1 },
+    MinecartAutoDrive = { File = "MinecartAutoDrive.luau", Api = 1 },
+    AutoDamseek = { File = "AutoDamseek.lua", Api = 1 },
+}
+local Modules = {}
+for Name, Info in pairs(ModuleManifest) do
+    local Mod = SafeLoad(ModuleBase .. Info.File)
+    if type(Mod) ~= "table" or type(Mod.Init) ~= "function" then
+        return
+    end
+    if Mod.ApiVersion ~= Info.Api then
+        return
+    end
+    Modules[Name] = Mod
+end
+local CloneRef = cloneref or function(O) return O end
+local Players = CloneRef(game:GetService("Players"))
+local Workspace = CloneRef(workspace)
+local RunService = CloneRef(game:GetService("RunService"))
+local TweenService = CloneRef(game:GetService("TweenService"))
+local UserInputService = CloneRef(game:GetService("UserInputService"))
+local ContextActionService = CloneRef(game:GetService("ContextActionService"))
+local ProximityPromptService = CloneRef(game:GetService("ProximityPromptService"))
+local Lighting = CloneRef(game:GetService("Lighting"))
+local LocalPlayer = Players.LocalPlayer
+
+local Character, Humanoid, RootPart
+local Collision, CollisionClone, CollisionPart, CollisionPartClone
+local CurrentCamera = Workspace.CurrentCamera
+local Camera = Workspace.CurrentCamera
+local OldJump = nil
+local CanJumpConn = nil
+local Main_Game = nil
+local State
+
+local RemotesFolder = game:GetService("ReplicatedStorage"):WaitForChild("RemotesFolder", 30)
+local CurrentRooms  = Workspace:WaitForChild("CurrentRooms", 30)
+local GameData      = game:GetService("ReplicatedStorage"):WaitForChild("GameData")
+local Floor         = GameData:WaitForChild("Floor").Value
+local LiveModifiers = game:GetService("ReplicatedStorage"):FindFirstChild("LiveModifiers") or Instance.new("Folder")
+local LatestRoom     = GameData:WaitForChild("LatestRoom")
+if not RemotesFolder or not CurrentRooms then
+    return
+end
+
+local FakeEvents = {
+    Screech = Instance.new("RemoteEvent"), Shade = Instance.new("RemoteEvent"),
+    A90 = Instance.new("RemoteEvent"), Surge = Instance.new("RemoteEvent"),
+}
+FakeEvents.Screech.Name = "Screech"
+FakeEvents.Shade.Name   = "ShadeResult"
+FakeEvents.A90.Name     = "A90"
+FakeEvents.Surge.Name   = "SurgeRemote"
+FakeEvents.Screech_Real = RemotesFolder and RemotesFolder:FindFirstChild("Screech")     or nil
+FakeEvents.Shade_Real   = RemotesFolder and RemotesFolder:FindFirstChild("ShadeResult") or nil
+FakeEvents.A90_Real     = RemotesFolder and RemotesFolder:FindFirstChild("A90")         or nil
+FakeEvents.Surge_Real   = RemotesFolder and RemotesFolder:FindFirstChild("SurgeRemote") or nil
+
+local ModuleRefs = { Screech = nil, GlitchScreech = nil, Shade = nil, A90 = nil, Dread = nil, SpiderJumpscare = nil }
+local JumpscareModules = {}
+
+local Services = setmetatable({}, { __index = function(T, n) local S = CloneRef(game:GetService(n)); rawset(T, n, S); return S end })
+
+local Connections, Functions = {}, {}
+local ObjConns = setmetatable({}, { __mode = "k" })
+Connections.FloorTracker = GameData.Floor:GetPropertyChangedSignal("Value"):Connect(function() Floor = GameData.Floor.Value end)
+local FakePrompts = {}
+
+local Objects = {
+    Prompts = {}, Objectives = {}, Doors = {}, HidingSpots = {},
+    Entities = {}, Items = {}, Chests = {}, Currency = {}, Ladders = {}, Gold = {},
+    Obstructions = {}, EventTriggers = {}, SeekObstructions = {}, SeekHighlights = {},
+    EyestalkHighlights = {}, SeekNodes = {}, SeekDuckBoards = {}, SeekBridges = {}, PathLights = {}, Traps = {},
+}
+
+local ObjSet = {}
+for _, K in { "Items", "Chests", "Gold", "Doors" } do ObjSet[K] = setmetatable({}, { __mode = "k" }) end
+local function Reg(Name, Obj) table.insert(Objects[Name], Obj); ObjSet[Name][Obj] = true end
+
+local GetRemote
+do
+    local Cache = {}
+    GetRemote = function(Name)
+        local R = Cache[Name]
+        if R and R.Parent then return R end
+        R = RemotesFolder and RemotesFolder:FindFirstChild(Name) or nil
+        Cache[Name] = R
+        return R
+    end
+end
+
+local function _RandStr()
+    local chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    local t = {}
+    for i = 1, 24 do local idx = math.random(1, #chars); t[i] = chars:sub(idx, idx) end
+    return table.concat(t)
+end
+
+local Globals = { NearestTurnNode = nil, AutoMinecartDucked = false, LastDuck = 0, OriginalGetMoveVector = nil,
+BreakerBoxInteracted      = false,
+BreakerBoxNotified        = false,
+BreakerBoxStartNotified   = false,
+BreakerBoxFinishedNotified = false,
+}
+
+local SeekNodesFolder = Instance.new("Folder", Workspace); SeekNodesFolder.Name = _RandStr()
+local RoomsNodesFolder = Instance.new("Folder", Workspace); RoomsNodesFolder.Name = _RandStr()
+Globals.SeekNodesFolder = SeekNodesFolder
+Globals.RoomsNodesFolder = RoomsNodesFolder
+
+Globals.MoveFilters = {}
+function Functions.UnregisterMoveFilter(Name)
+    for I = #Globals.MoveFilters, 1, -1 do
+        if Globals.MoveFilters[I].Name == Name then table.remove(Globals.MoveFilters, I) end
+    end
+end
+function Functions.RegisterMoveFilter(Name, Fn, Priority)
+    Functions.UnregisterMoveFilter(Name)
+    table.insert(Globals.MoveFilters, { Name = Name, Fn = Fn, Priority = Priority or 100 })
+    table.sort(Globals.MoveFilters, function(A, B) return A.Priority < B.Priority end)
+end
+Functions.RegisterMoveFilter("Freecam", function(Mode)
+    local Fly = Globals.Fly
+    if not (Fly and Fly.Active) then return nil end
+    if Mode == "move" and Functions.GetMinecart() then return nil end
+    return Vector3.zero
+end, 20)
+
+local function GetHiddenUI()
+    if gethui then return gethui() end
+    local Folder = Instance.new("Folder")
+    Folder.Name = ("%032x"):format(math.random(0, 2^31 - 1))
+    local Ok = pcall(function() Folder.Parent = CloneRef(game:GetService("CoreGui")) end)
+    if not Ok or not Folder.Parent then Folder.Parent = LocalPlayer:WaitForChild("PlayerGui") end
+    return Folder
+end
+local HiddenUI = GetHiddenUI()
+
+Globals.PromptContainer = Instance.new("Folder")
+Globals.PromptContainer.Name = "PromptContainer"
+Globals.PromptContainer.Parent = HiddenUI
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.ResetOnSpawn = false; ScreenGui.IgnoreGuiInset = true
+ScreenGui.Name = "ESP_" .. tostring(math.random(1, 999999))
+ScreenGui.Parent = HiddenUI
+
+local HighlightsFolder = Instance.new("Folder", ScreenGui)
+local BillboardsFolder = Instance.new("Folder", ScreenGui)
+
+local TracersFrame = Instance.new("Frame", ScreenGui)
+TracersFrame.Size = UDim2.fromScale(1, 1); TracersFrame.BackgroundTransparency = 1; TracersFrame.Visible = false
+
+local ArrowsFrame = Instance.new("Frame", ScreenGui)
+ArrowsFrame.Size = UDim2.fromScale(1, 1); ArrowsFrame.BackgroundTransparency = 1; ArrowsFrame.Visible = false
+
+local EntityAlertLabel = Instance.new("TextLabel")
+EntityAlertLabel.Name = "EntityAlertLabel"
+EntityAlertLabel.Size = UDim2.fromScale(1, 0.08); EntityAlertLabel.Position = UDim2.fromScale(0, 0.12)
+EntityAlertLabel.BackgroundTransparency = 1; EntityAlertLabel.Text = ""
+EntityAlertLabel.TextColor3 = Color3.fromRGB(255, 50, 50)
+EntityAlertLabel.TextStrokeTransparency = 0; EntityAlertLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+EntityAlertLabel.TextTransparency = 1; EntityAlertLabel.Font = Enum.Font.RobotoCondensed
+EntityAlertLabel.TextSize = 32; EntityAlertLabel.RichText = true; EntityAlertLabel.ZIndex = 999
+EntityAlertLabel.Parent = ScreenGui
+
+local ArrowTemplate = Instance.new("ImageLabel")
+ArrowTemplate.Image = "rbxassetid://16368985219"; ArrowTemplate.Size = UDim2.fromOffset(50, 50)
+ArrowTemplate.AnchorPoint = Vector2.new(0.5, 0.5); ArrowTemplate.BackgroundTransparency = 1; ArrowTemplate.ImageTransparency = 1
+
+local function MakeTween(I, P) return TweenService:Create(I, TweenInfo.new(ESP.FadeTime, Enum.EasingStyle.Quad), P) end
+local function PlayTween(I, P) MakeTween(I, P):Play() end
+
+local ESPBlacklist = {}
+local AlertTween, AlertIDCounter = nil, 0
+local NotifyEnabled = true
+local LastCrouchFire = 0
+local OldFog = Lighting.FogEnd
+local FogInstances = {}
+local LastClean = tick()
+local ObjectQueue = {}
+
+local AllowedNames = {
+    Lava=true, KeyObtain=true, Key=true, FuseObtain=true, MinesGenerator=true, JeffTheKiller=true,
+    Snare=true, ChestBox=true, ChestBoxLocked=true, Ladder=true, Door=true,
+    Wardrobe=true, Locker_Large=true, Bed=true, RetroWardrobe=true, Backdoor_Wardrobe=true,
+    Rooms_Locker=true, Toolbox=true, Toolbox_Locked=true, Locker_Small_Locked=true,
+    GiggleCeiling=true, GloomPile=true, DoorFake=true, FakeDoor=true, SideroomSpace=true,
+    ScaryWall=true, BananaPeel=true, Seek_Arm=true, ChandelierObstruction=true, SeekFloodline=true, TriggerEventCollision=true,
+    LeverForGate=true, LiveHintBook=true, LotusPetalPickup=true,
+    PathLights=true, SeekMovingNewClone=true, RunnerNodes=true, DuckBoard=true, Bridge=true,
+    Padlock=true, GoldPile=true,
+    ElevatorBreaker = true,
+    WaterPump = true,
+        ElevatorCar     = true,
+    MinesAnchor     = true,
+}
+
+function ESP:GenerateRandomString() return _RandStr() end
+
+function Functions.GetCurrentSpeed()
+    local Speed = 15
+    if Character then
+        Speed += Character:GetAttribute("SpeedBoost") or 0
+        Speed += Character:GetAttribute("SpeedBoostBehind") or 0
+        Speed += Character:GetAttribute("SpeedBoostExtra") or 0
+    end
+    Speed += (LiveModifiers:FindFirstChild("PlayerFast") and 3 or 0)
+    Speed += (LiveModifiers:FindFirstChild("PlayerFaster") and 6 or 0)
+    Speed += (LiveModifiers:FindFirstChild("PlayerFastest") and 20 or 0)
+    return Speed
+end
+function Functions.IsCrouching()
+    if not CollisionPart then return false end
+    if Floor == "Fools" or Floor == "OldHotel" then return Character and Character:GetAttribute("Crouching") end
+    return CollisionPart.CollisionGroup == "PlayerCrouching"
+end
+
+function Functions.IsCrouchForced() return false end
+
+function Functions.HasItem(Name, OnlyChar)
+    if not OnlyChar and LocalPlayer.Backpack:FindFirstChild(Name) then return LocalPlayer.Backpack:FindFirstChild(Name) end
+    if Character then return Character:FindFirstChild(Name) end
+end
+function Functions.GetDoorNumber(Object)
+    local P = Object.Parent
+    local N = tonumber(P and P.Name) or tonumber(P and P.Parent and P.Parent.Name)
+    if not N then return "?" end
+    N = N + 1
+    if Floor == "Mines" then N = N + 100 end
+    if Floor == "Backdoor" then N = N - 50 end
+    return tostring(N)
+end
+
+local I18N
+do
+    local Ok, Mod = pcall(function()
+        return loadstring(game:HttpGet(
+            "https://raw.githubusercontent.com/clonecong64-antileak/antileak_doors/refs/heads/main/i18n.luau"
+        ))()
+    end)
+    if Ok and type(Mod) == "table" then
+        I18N = Mod
+    else
+        I18N = { Lang = "vi", File = "CourierCatHub/Lang.dat", Dict = {}, RDict = {}, Frags = {}, RFrags = {} }
+        function I18N.Convert(Text) return Text end
+        function I18N.Tr(Text) return Text end
+        function I18N.Save() end
+        function I18N.Load() end
+    end
+end
+
+function Functions.Notify(Title, Body, Kind)
+    if Globals.MuteNotify then return end
+    pcall(function()
+        UILibrary:Notify({
+            Type = Kind or "info",
+            Title = tostring(Title),
+            Content = tostring(Body),
+            Duration = 5,
+        })
+    end)
+end
+
+function Functions.GetMainGame()
+    if Main_Game then return Main_Game end
+    local Gui = LocalPlayer.PlayerGui:FindFirstChild("MainUI"); if not Gui then return nil end
+    local Initiator = Gui:FindFirstChild("Initiator"); if not Initiator then return nil end
+    local MGObj = Initiator:FindFirstChild("Main_Game"); if not MGObj then return nil end
+    if MGObj:IsA("ModuleScript") and type(require) == "function" then
+        local ok, Mod = pcall(require, MGObj)
+        if ok and type(Mod) == "table" then
+            Main_Game = Mod
+            return Main_Game
+        end
+    end
+    Main_Game = MGObj
+    return Main_Game
+end
+
+function Functions.GetModules()
+    local Gui = LocalPlayer.PlayerGui:FindFirstChild("MainUI"); if not Gui then return nil end
+    local Initiator = Gui:FindFirstChild("Initiator"); if not Initiator then return nil end
+    local MG = Initiator:FindFirstChild("Main_Game"); if not MG then return nil end
+    local Listener = MG:FindFirstChild("RemoteListener"); if not Listener then return nil end
+    return Listener:FindFirstChild("Modules")
+end
+
+function Functions.GetCutscenes()
+    local Gui = LocalPlayer.PlayerGui:FindFirstChild("MainUI"); if not Gui then return nil end
+    local Initiator = Gui:FindFirstChild("Initiator"); if not Initiator then return nil end
+    local MG = Initiator:FindFirstChild("Main_Game"); if not MG then return nil end
+    local Listener = MG:FindFirstChild("RemoteListener"); if not Listener then return nil end
+    return Listener:FindFirstChild("Cutscenes") or Listener:FindFirstChild("Cutscenes_Disabled")
+end
+
+function Functions.ResolveModules()
+    local UIModules = Functions.GetModules()
+    local RStorage = game:GetService("ReplicatedStorage")
+    local ClientModules = RStorage:FindFirstChild("ModulesClient") or RStorage:FindFirstChild("ClientModules")
+    local EntityModules = ClientModules and ClientModules:FindFirstChild("EntityModules")
+    local function tryFind(...)
+        for i = 1, select("#", ...) do
+            local name = select(i, ...)
+            if UIModules then local f = UIModules:FindFirstChild(name); if f then return f end end
+            if EntityModules then local f = EntityModules:FindFirstChild(name); if f then return f end end
+        end
+    end
+    ModuleRefs.Screech         = tryFind("Screech", "Screech_Disabled")
+    ModuleRefs.Shade           = tryFind("Shade", "Shade_Disabled")
+    ModuleRefs.A90             = tryFind("A90", "A90_Disabled")
+    ModuleRefs.Dread           = tryFind("Dread", "Dread_Disabled")
+    ModuleRefs.GlitchScreech   = tryFind("GlitchScreech", "GlitchScreech_Disabled")
+    ModuleRefs.SpiderJumpscare = tryFind("SpiderJumpscare", "SpiderJumpscare_Disabled")
+end
+
+function Functions.GetMinecart()
+    local Cam = Workspace.CurrentCamera
+    return Cam ~= nil and Cam:FindFirstChild("MinecartRig") ~= nil
+end
+
+function Functions.CheckCompatability(Features)
+    for _, F in ipairs(Features) do
+        if F == "require" and type(require) ~= "function" then return false end
+        if F == "getconnections" and type(getconnections) ~= "function" then return false end
+        if F == "hookmetamethod" and type(hookmetamethod) ~= "function" then return false end
+    end
+    return true
+end
+
+local DoorReachTargets     = {}
+local DoorReachState       = {
+    Last    = setmetatable({}, { __mode = "k" }),
+    Done    = setmetatable({}, { __mode = "k" }),
+    Watched = setmetatable({}, { __mode = "k" }),
+}
+local DoorReachEnabled     = false
+local DoorReachDistance    = 75
+local DoorReachCooldown    = 1.5
+
+local function IsDoorObject(obj)
+    if not obj or obj.Name ~= "Door" then return false end
+    if not obj.Parent then return false end
+    return tonumber(obj.Parent.Name) ~= nil
+end
+
+function Functions.SetupDoorReach(DoorObject)
+    if not DoorObject or DoorReachState.Watched[DoorObject] then return end
+    if not IsDoorObject(DoorObject) then return end
+    DoorReachState.Watched[DoorObject] = true
+    DoorReachState.Last[DoorObject] = tick()
+    table.insert(DoorReachTargets, DoorObject)
+    task.spawn(function()
+        local DoorPart = DoorObject:WaitForChild("Door", 30)
+        local OpenSound = DoorPart and DoorPart:WaitForChild("Open", 30)
+        if OpenSound then
+            OpenSound.Played:Once(function() DoorReachState.Done[DoorObject] = true end)
+        end
+    end)
+end
+
+function Functions.ScanAllDoors()
+    for _, obj in ipairs(CurrentRooms:GetDescendants()) do
+        if IsDoorObject(obj) then Functions.SetupDoorReach(obj) end
+    end
+end
+
+Connections.DoorReachLoop = RunService.Heartbeat:Connect(function()
+    if #DoorReachTargets == 0 then return end
+    if not (DoorReachEnabled or Functions.GetMinecart()) then return end
+    local Now = tick()
+    local Last, Done = DoorReachState.Last, DoorReachState.Done
+    for _, Door in DoorReachTargets do
+        if Done[Door] or not Door.Parent or Now - Last[Door] <= DoorReachCooldown then continue end
+        local DoorPart = Door:FindFirstChild("Door")
+        local ClientOpen = Door:FindFirstChild("ClientOpen")
+        if DoorPart and ClientOpen and LocalPlayer:DistanceFromCharacter(DoorPart.Position) < DoorReachDistance then
+            ClientOpen:FireServer()
+            Last[Door] = Now
+            Globals.LastDoorFire = Now
+        end
+    end
+end)
+
+local Entities = {
+["RushMoving"] = { Alias = "Rush" }, ["AmbushMoving"] = { Alias = "Ambush" },
+["BackdoorRush"] = { Alias = "Blitz" },
+["A60"] = { Alias = "A-60" },
+["A120"] = { Alias = "A-120" },
+["Groundskeeper"] = { Alias = "Groundskeeper" },
+["Snare"] = { Alias = "Snare" },["Grumbo"] = {Alias = "Grumbo"},
+["FigureRig"] = {Alias = "Con Mù"},
+["GiggleCeiling"] = {Alias = "Giggle"},
+}
+
+local ItemNames = {
+    ["Lighter"] = "Bật lửa", ["Flashlight"] = "Đèn pin", ["Lockpick"] = "Cậy cửa",
+    ["Vitamins"] = "Thuốc", ["Bandage"] = "Băng gạc", ["StarVial"] = "Starlight Vial",
+    ["Shakelight"] = "Gummy Flashlight", ["Battery"] = "Pin", ["Candle"] = "Nến",
+    ["Crucifix"] = "Thánh giá", ["Glowsticks"] = "Que phát sáng", ["SkeletonKey"] = "Chìa khoá xương",
+    ["Bread"] = "Bánh mì", ["Cheese"] = "Phô mai", ["Scanner"] = "Máy tính bảng",
+    ["Shears"] = "Kéo", ["Smoothie"] = "Sinh tố", ["Multitool"] = "Đa dụng", ["LiveBreakerPolePickup"] = "Pin",
+
+["FuseObtain"] = "Cầu chì",
+}
+
+local ESPTaken, ESPWatch = {}, {}
+
+local ESPLookAhead = 3
+local LookAheadNames = { FuseObtain = true, GeneratorFuse = true, Key = true, KeyObtain = true, ElectricalKeyObtain = true }
+
+function Functions.IsChestVine(Name)
+    return (string.lower(Name):gsub("[%s_]", "")) == "chestvine"
+end
+
+function Functions.WatchTaken(Orig, Obj, Opt, RoomBased)
+    local Rec = ESPWatch[Obj]
+    if Rec then Rec.Opt = Opt; Rec.RoomBased = RoomBased; return end
+    local Prompts = {}
+    for _, D in Orig:GetDescendants() do
+        if D:IsA("ProximityPrompt") then table.insert(Prompts, D) end
+    end
+    if #Prompts == 0 then return end
+    Rec = { Opt = Opt, RoomBased = RoomBased, Hidden = false, Pending = false }
+    ESPWatch[Obj] = Rec
+    local Conns = {}
+    local function Cleanup()
+        for _, C in Conns do C:Disconnect() end
+        table.clear(Conns)
+    end
+    local function Check()
+        Rec.Pending = false
+        if ESPTaken[Obj] or not Obj.Parent then return end
+        local Existing, Alive = false, false
+        for _, P in Prompts do
+            if P.Parent and P:IsDescendantOf(Orig) then
+                Existing = true
+                if P.Enabled then Alive = true; break end
+            end
+        end
+        if not Existing then
+            ESPTaken[Obj] = true; Rec.Hidden = true
+            Functions.RemoveESP(Obj)
+            Cleanup()
+        elseif not Alive then
+            if not Rec.Hidden then Rec.Hidden = true; Functions.RemoveESP(Obj) end
+        elseif Rec.Hidden then
+            Rec.Hidden = false
+            Functions.AddESP(Rec.Opt, Rec.RoomBased)
+        end
+    end
+    local function Schedule()
+        if Rec.Pending then return end
+        Rec.Pending = true
+        task.delay(0.3, Check)
+    end
+    for _, P in Prompts do
+        table.insert(Conns, P.Destroying:Connect(Schedule))
+        table.insert(Conns, P.AncestryChanged:Connect(Schedule))
+        table.insert(Conns, P:GetPropertyChangedSignal("Enabled"):Connect(Schedule))
+    end
+    Obj.Destroying:Once(function()
+        Cleanup()
+        ESPWatch[Obj] = nil; ESPTaken[Obj] = nil
+    end)
+end
+
+local RoomESP = {}
+local RoomESPHooked = setmetatable({}, { __mode = "k" })
+
+local function RoomVisible(Obj, Ahead, CR)
+    local OR = tonumber(Obj:GetAttribute("ParentRoom"))
+    if OR == nil then return false end
+    return OR == CR or (OR == CR + 1 and ObjSet.Doors[Obj] == true) or (Ahead > 0 and OR >= CR and OR <= CR + Ahead)
+end
+
+Connections.RoomESPHandler = LocalPlayer:GetAttributeChangedSignal("CurrentRoom"):Connect(function()
+    local CR = tonumber(LocalPlayer:GetAttribute("CurrentRoom")) or 0
+    for Obj, Rec in RoomESP do
+        if not Obj.Parent then
+            RoomESP[Obj] = nil
+            ESP:RemoveESP(Obj)
+        else
+            local Opt = Rec.Opt
+            if ESP.ColorTable[Obj] then Opt.Color = ESP.ColorTable[Obj] end
+            if RoomVisible(Obj, Rec.Ahead, CR) then ESP:AddESP(Opt) else ESP:RemoveESP(Obj) end
+        end
+    end
+end)
+
+function Functions.AddESP(Opt, RoomBased)
+    local Obj = Opt.Object; if not Obj then return end
+    local Orig = Obj
+    if type(Opt.Text) == "string" then Opt.Text = I18N.Tr(Opt.Text) end
+    if ESPBlacklist[Obj] then return end
+    if not Obj:IsA("BasePart") and not Obj:IsA("Model") then
+        local Found = nil
+        for _, Desc in Obj:GetDescendants() do
+            if Desc:IsA("BasePart") or Desc:IsA("Model") then Found = Desc; break end
+        end
+        if Found then Opt.Object = Found; Obj = Found else return end
+    end
+    if ESPTaken[Obj] then return end
+    local Rec = ESPWatch[Obj]
+    if Rec and Rec.Hidden then Rec.Opt = Opt; Rec.RoomBased = RoomBased; return end
+    if not Rec and (ObjSet.Items[Orig] or ObjSet.Chests[Orig] or ObjSet.Gold[Orig]) then
+        Functions.WatchTaken(Orig, Obj, Opt, RoomBased)
+    end
+    if RoomBased then
+        local CR = tonumber(LocalPlayer:GetAttribute("CurrentRoom")) or 0
+        local Ahead = LookAheadNames[Orig.Name] and ESPLookAhead or 0
+        local Existing = RoomESP[Obj]
+        if Existing then
+            Existing.Opt = Opt; Existing.Ahead = Ahead
+        else
+            RoomESP[Obj] = { Opt = Opt, Ahead = Ahead }
+        end
+        if not RoomESPHooked[Obj] then
+            RoomESPHooked[Obj] = true
+            Obj.Destroying:Once(function() RoomESP[Obj] = nil; ESP:RemoveESP(Obj) end)
+        end
+        if RoomVisible(Obj, Ahead, CR) then ESP:AddESP(Opt) end
+    else
+        ESP:AddESP(Opt)
+    end
+end
+
+function Functions.RemoveESP(Obj)
+    if not Obj then return end
+    if not Obj:IsA("BasePart") and not Obj:IsA("Model") then
+        local Found = nil
+        for _, Desc in Obj:GetDescendants() do
+            if Desc:IsA("BasePart") or Desc:IsA("Model") then Found = Desc; break end
+        end
+        if Found then Obj = Found end
+    end
+    RoomESP[Obj] = nil
+    ESP:RemoveESP(Obj)
+end
+
+function Functions.BlacklistESP(Obj) ESPBlacklist[Obj] = true end
+
+function Functions.GetEntityText(Obj)
+    if not (State and State.EntityNameESP) then return "" end
+    local Data = Entities[Obj.Name]
+    return Data and I18N.Tr(Data.Alias) or Obj.Name
+end
+
+function Functions.GetLibraryCode()
+    if not Character then return Floor == "Fools" and "__________" or "_____" end
+    local Paper = Character:FindFirstChild("LibraryHintPaper")
+        or Character:FindFirstChild("LibraryHintPaperHard")
+        or LocalPlayer.Backpack:FindFirstChild("LibraryHintPaper")
+        or LocalPlayer.Backpack:FindFirstChild("LibraryHintPaperHard")
+
+    if Paper and Paper:FindFirstChild("UI") then
+        local Code = {}
+        local CodeLength = Floor == "Fools" and 10 or 5
+        for I = 1, CodeLength do Code[I] = "_" end
+
+        local PermUI = LocalPlayer.PlayerGui:FindFirstChild("PermUI")
+        local Hints  = PermUI and PermUI:FindFirstChild("Hints")
+        if not Hints then return table.concat(Code) end
+
+        for _, Hint in ipairs(Hints:GetChildren()) do
+            for _, UIChild in ipairs(Paper.UI:GetChildren()) do
+                if Hint:IsA("ImageLabel") and UIChild:IsA("ImageLabel")
+                    and Hint.ImageRectOffset == UIChild.ImageRectOffset
+                    and Code[tonumber(UIChild.Name)] then
+                    Code[tonumber(UIChild.Name)] = Hint.TextLabel.Text
+                end
+            end
+        end
+        return table.concat(Code)
+    end
+    return Floor == "Fools" and "__________" or "_____"
+end
+
+local HubFolder = "CourierCatHub"
+
+do
+    local FSReady = typeof(isfile) == "function" and typeof(readfile) == "function" and typeof(writefile) == "function"
+    if FSReady then
+        local FolderOk = false
+        pcall(function()
+            if typeof(makefolder) == "function" and typeof(isfolder) == "function" then
+                if not isfolder(HubFolder) then makefolder(HubFolder) end
+                FolderOk = isfolder(HubFolder)
+            end
+        end)
+        if not FolderOk then
+            I18N.File = "CourierCatHub_Lang.dat"
+        end
+    end
+end
+I18N.Load()
+
+-- Tự lưu cài đặt do thư viện đảm nhiệm (SaveFolder trong CreateWindow).
+-- Wrapper bên dưới chỉ dịch nhãn và gán flag ổn định theo nhãn gốc.
+local WrapTab
+WrapTab = function(Tab, TabName)
+    local function Wrap(Method, FlagIndex)
+        local Orig = Tab[Method]
+        if type(Orig) ~= "function" then return end
+        Tab[Method] = function(self, ...)
+            local Args = table.pack(...)
+            local Raw = tostring(Args[1])
+            Args[1] = I18N.Tr(Args[1])
+            if Args[FlagIndex] == nil then
+                Args[FlagIndex] = TabName .. "/" .. Raw
+                Args.n = math.max(Args.n, FlagIndex)
+            end
+            return Orig(self, table.unpack(Args, 1, Args.n))
+        end
+    end
+    local function WrapText(Method, Fn)
+        local Orig = Tab[Method]
+        if type(Orig) ~= "function" then return end
+        Tab[Method] = function(self, ...)
+            local Args = table.pack(...)
+            Fn(Args)
+            return Orig(self, table.unpack(Args, 1, Args.n))
+        end
+    end
+    WrapText("AddButton", function(A) A[1] = I18N.Tr(A[1]); A[2] = I18N.Tr(A[2]) end)
+    WrapText("AddDropdown", function(A)
+        if A[4] == nil then A[4] = TabName .. "/" .. tostring(A[1]); A.n = math.max(A.n, 4) end
+        A[1] = I18N.Tr(A[1])
+        if type(A[2]) == "table" then
+            local Map, Opts = {}, {}
+            for I, O in ipairs(A[2]) do
+                local Shown = I18N.Tr(O)
+                Opts[I] = Shown
+                Map[Shown] = O
+                Map[O] = O
+                Map[I18N.Dict[O] or O] = O
+            end
+            A[2] = Opts
+            local Cb = A[3]
+            if type(Cb) == "function" then
+                A[3] = function(V, ...) return Cb(Map[V] or V, ...) end
+            end
+        end
+    end)
+    Wrap("AddSwitch", 4)
+    Wrap("AddSlider", 7)
+    Wrap("AddTextBox", 5)
+
+    local OrigMulti = Tab.AddMultiDropdown
+    if type(OrigMulti) == "function" then
+        Tab.AddMultiDropdown = function(self, ...)
+            local Args = table.pack(...)
+            local Key = TabName .. "/" .. tostring(Args[1])
+            Args[1] = I18N.Tr(Args[1])
+
+            local Map, Rev, Opts = {}, {}, {}
+            local function AddOpt(O)
+                if Map[O] then return end
+                local Shown = I18N.Tr(O)
+                Opts[#Opts + 1] = Shown
+                Map[Shown] = O
+                Map[O] = O
+                Rev[O] = Shown
+            end
+            if type(Args[2]) == "table" then
+                for _, O in ipairs(Args[2]) do AddOpt(O) end
+            end
+
+            local function ToRaw(List)
+                local Out = {}
+                for _, V in ipairs(List or {}) do Out[#Out + 1] = Map[V] or V end
+                return Out
+            end
+            local function ToShown(List)
+                local Out = {}
+                for _, V in ipairs(List or {}) do Out[#Out + 1] = Rev[V] or V end
+                return Out
+            end
+
+            local Cb = Args[3]
+            local Initial = (type(Args[5]) == "table" and Args[5]) or {}
+
+            for _, N in ipairs(Initial) do
+                if type(N) == "string" then AddOpt(N) end
+            end
+
+            Args[2] = Opts
+            Args[4] = Args[4] or Key
+            Args[5] = ToShown(Initial)
+            Args.n = math.max(Args.n, 5)
+            Args[3] = function(List, Changed, State)
+                local Raw = ToRaw(List)
+                if type(Cb) == "function" then
+                    return Cb(Raw, Changed ~= nil and (Map[Changed] or Changed) or nil, State)
+                end
+            end
+
+            local Obj = OrigMulti(self, table.unpack(Args, 1, Args.n))
+            if type(Obj) == "table" then
+
+                function Obj.AddOption(_, Raw)
+                    if type(Raw) ~= "string" or Map[Raw] then return end
+                    AddOpt(Raw)
+                    pcall(function() Obj:Refresh(table.clone(Opts), true) end)
+                end
+            end
+            return Obj
+        end
+    end
+
+    local OrigSection = Tab.AddSection
+    if type(OrigSection) == "function" then
+        Tab.AddSection = function(self, ...)
+            local SecArgs = table.pack(...)
+            local SecRaw = tostring(SecArgs[1])
+            SecArgs[1] = I18N.Tr(SecArgs[1])
+            local Sec = OrigSection(self, table.unpack(SecArgs, 1, SecArgs.n))
+            if type(Sec) == "table" then pcall(WrapTab, Sec, TabName .. "/" .. SecRaw) end
+            return Sec
+        end
+        Tab.AddSubTab = Tab.AddSection
+    end
+end
+
+local HubGuis = {}
+local function ListGuis()
+    local Set = {}
+    local Roots = {}
+    pcall(function() if typeof(gethui) == "function" then table.insert(Roots, gethui()) end end)
+    pcall(function() table.insert(Roots, game:GetService("CoreGui")) end)
+    pcall(function() table.insert(Roots, LocalPlayer:FindFirstChildOfClass("PlayerGui")) end)
+    for _, Root in ipairs(Roots) do
+        pcall(function()
+            for _, G in ipairs(Root:GetDescendants()) do
+                if G:IsA("ScreenGui") then Set[G] = true end
+            end
+        end)
+    end
+    return Set
+end
+local GuisBefore = ListGuis()
+
+Globals.MuteNotify = true -- tắt thông báo trong lúc thư viện khôi phục cài đặt
+local Window = UILibrary:CreateWindow({
+    HubName = "CourierCat Hub",
+    AuthorName = tostring(AuthorName),
+    SaveFolder = HubFolder,
+})
+local Tabs = {
+General = Window:CreateTab("Player"),
+Exploits = Window:CreateTab("Anti entities"),
+Visuals = Window:CreateTab("Visual"),
+Camera = Window:CreateTab("Camera"),
+Floors = Window:CreateTab("Seek & Figure"),
+Utility = Window:CreateTab(I18N.Tr("Tiện ích")),
+Misc = Window:CreateTab(I18N.Tr("Linh tinh")),
+}
+for TabName, Tab in pairs(Tabs) do pcall(WrapTab, Tab, TabName) end
+
+for G in pairs(ListGuis()) do
+    if not GuisBefore[G] and G ~= ScreenGui then table.insert(HubGuis, G) end
+end
+pcall(function()
+    if type(Window) == "table" then
+        for _, V in pairs(Window) do
+            if typeof(V) == "Instance" then
+                local G = V:IsA("ScreenGui") and V or V:FindFirstAncestorOfClass("ScreenGui")
+                if G and G ~= ScreenGui and not table.find(HubGuis, G) then table.insert(HubGuis, G) end
+            end
+        end
+    elseif typeof(Window) == "Instance" then
+        local G = Window:IsA("ScreenGui") and Window or Window:FindFirstAncestorOfClass("ScreenGui")
+        if G and G ~= ScreenGui and not table.find(HubGuis, G) then table.insert(HubGuis, G) end
+    end
+end)
+
+State = {
+
+SpeedBoost = false,
+SpeedValue = 16,
+InfiniteJumps = false, EnableCharacterJump = false,
+JumpPower = 50, JumpPowerCustom = false,
+InfiniteItems = false,
+InfiniteItemsList = { Lockpick = false, SkeletonKey = false, Shears = false, Multitool = false },
+InstantItems = {},
+InstantPrompts = false,
+AutoInteract = false,
+DoorReach = false,
+AutoDoor = false,
+DoorReachDistance = 75, DoorReachCooldown = 1.5,
+InteractCooldown = 0.10,
+PromptReach = 1,
+
+    AutoInteractIgnore = { ["Locks"]=false, ["Glitch Fragments"]=false, ["Dropped Items"]=true, ["Jeff Items"]=false, ["Minecarts"]=false, ["Currency"]=false },
+
+BypassGiggle=false,
+BypassDupe=false,
+BypassEyes=false,
+BypassLookman=false,
+EntityNameESP=false, BypassGloombatEggs=false, BypassKillbricks=false, BypassSnare=false,
+BypassJeff=false,
+BypassVacuum=false, BypassBanana=false, BypassSeekingWall=false,
+RemoveScreech=false,
+RemoveHalt=false,
+RemoveA90=false,
+RemoveDread=false,
+RemoveSurge=false, RemoveFootstepSounds=false, DisableEntityJumpscares=false,
+NoScreechDamage=false, NoHaltDamage=false,
+NoA90Damage=false, NoSurgeDamage=false,
+
+    WallPass=false, WallPassSpeed=2.25,
+    Fly=false, FlySpeed=30,
+
+AutoUnlockPadlock = false, AutoUnlockDistance = 10,
+AutoHeartbeatMinigame = false,
+AutoBreakerBox = false,
+
+Ambient=false,
+AmbientColor = Color3.fromRGB(53, 55, 62), NightVisionLevel = 35,
+FieldOfView=70,
+ThirdPerson=false, ThirdPersonX=1.5, ThirdPersonY=1, ThirdPersonZ=5, ThirdPersonWallCheck=false,
+FOVEnabled=false, RemoveCutscenes=false, RemoveFog=false, RemoveCameraShake=false, RemoveCameraBobbing=false,
+Freecam=false, FreecamSpeed=50, FreecamSens=1,
+
+ObjectiveESP=false,
+ObjectiveColor = Color3.fromRGB(0, 255, 0),
+DoorESP=false,
+DoorColor = Color3.fromRGB(0, 255, 0),
+HidingESP=false,
+HidingColor = Color3.fromRGB(255, 170, 0),
+PlayerESP=false,
+PlayerColor = Color3.fromRGB(255, 255, 255),
+ChestESP=false,
+ChestColor = Color3.fromRGB(255, 255, 0),
+ItemESP=false,
+ItemColor = Color3.fromRGB(170, 0, 255),
+LotusColor = Color3.fromRGB(190, 70, 255),
+LadderESP=false,
+LadderColor = Color3.fromRGB(255, 255, 255),
+GoldESP=false,
+GoldColor = Color3.fromRGB(255, 215, 0),
+EntityESP=false,
+EntityColor = Color3.fromRGB(255, 0, 0),
+LeverESP=false,
+HintBookESP=false,
+
+ESPRainbow=false, ESPShowDistance=false, ESPTracers=false,
+ESPArrows=false,
+ESPFillTrans=0.75,
+ESPOutlineTrans=0,
+ESPTextSize=20,
+
+AutoSteerMinecart=false, ShowSeekPath=false, RemoveSeekTrigger=false,
+AutoRevive=false,
+ShowSeekPathColor = Color3.fromRGB(0, 255, 0),
+ShowEyestalkPath=false, ShowEyestalkPathColor = Color3.fromRGB(0, 120, 255),
+BypassSeekObstructions=false, MinecartTurnDistance=30, MinecartDuckDistance=15,
+}
+
+local function MakeSection(Tab, Title, Open)
+    if type(Tab.AddSection) == "function" then return Tab:AddSection(Title, Open) end
+    return Tab
+end
+local SecPlayer   = MakeSection(Tabs.General, "Người chơi", true)
+local SecInteract = MakeSection(Tabs.General, "Tương tác", true)
+
+SecPlayer:AddSwitch("Bật tốc độ", false, function(S)
+    State.SpeedBoost = S
+    if Humanoid then Humanoid.WalkSpeed = S and State.SpeedValue or Functions.GetCurrentSpeed() end
+end)
+
+SecPlayer:AddSlider("Tốc độ", 1, 60, 16, function(v)
+    State.SpeedValue = v
+    if State.SpeedBoost and Humanoid then Humanoid.WalkSpeed = State.SpeedValue end
+end)
+
+SecPlayer:AddSwitch("Hiện nút nhảy", false, function(S)
+    State.EnableCharacterJump = S
+    if Character then Character:SetAttribute("CanJump", S and true or OldJump) end
+    if Functions.RefreshJumpWidget then Functions.RefreshJumpWidget() end
+end)
+
+local Widgets = {}
+local WidgetLock = { Jump = false, ThirdPerson = false, WallPass = false, ESPMute = false, Freecam = false, Fly = false }
+
+local function RefreshWidget(Id)
+    local W = Widgets[Id]
+    if not W or not W.Button then return end
+    local On = W.Getter()
+    W.Button.Text = I18N.Tr(W.Raw or W.Title) .. ": " .. (On and I18N.Tr("BẬT") or I18N.Tr("TẮT"))
+    W.Button.BackgroundColor3 = On and Color3.fromRGB(0, 160, 85) or Color3.fromRGB(170, 50, 50)
+end
+
+local function SetWidget(Id, Enabled, Title, YOffset, Getter, Toggle)
+    local Old = Widgets[Id]
+    if Old then
+        if Connections["WidgetDrag_" .. Id] then Connections["WidgetDrag_" .. Id]:Disconnect(); Connections["WidgetDrag_" .. Id] = nil end
+        if Old.Button then Old.Button:Destroy() end
+        Widgets[Id] = nil
+    end
+    if not Enabled then return end
+
+    local Raw = Title
+    Title = I18N.Tr(Title)
+    local Btn = Instance.new("TextButton")
+    Btn.Name = "Widget_" .. Id
+    Btn.Size = UDim2.fromOffset(150, 34)
+    Btn.Position = UDim2.new(1, -170, 0.4, YOffset)
+    Btn.TextColor3 = Color3.new(1, 1, 1)
+    Btn.Font = Enum.Font.GothamBold; Btn.TextSize = 14
+    Btn.BorderSizePixel = 0; Btn.AutoButtonColor = true; Btn.Active = true; Btn.ZIndex = 50
+    Instance.new("UICorner", Btn).CornerRadius = UDim.new(0, 6)
+    Btn.Parent = ScreenGui
+    Widgets[Id] = { Button = Btn, Title = Title, Raw = Raw, Getter = Getter }
+    RefreshWidget(Id)
+
+    local Dragging, Moved, StartInput, StartPos = false, false, nil, nil
+    Btn.InputBegan:Connect(function(Input)
+        if Input.UserInputType == Enum.UserInputType.Touch then
+            Dragging, Moved = true, false
+            StartInput, StartPos = Input.Position, Btn.Position
+            local EndConn
+            EndConn = Input.Changed:Connect(function()
+                if Input.UserInputState == Enum.UserInputState.End then
+                    EndConn:Disconnect()
+                    Dragging = false
+                    if not Moved then
+                        Toggle()
+                        RefreshWidget(Id)
+                    end
+                end
+            end)
+        end
+    end)
+    Connections["WidgetDrag_" .. Id] = UserInputService.InputChanged:Connect(function(Input)
+        if Dragging and not WidgetLock[Id] and Input.UserInputType == Enum.UserInputType.Touch then
+            local D = Input.Position - StartInput
+            if D.Magnitude > 6 then Moved = true end
+            if Moved then
+                Btn.Position = UDim2.new(StartPos.X.Scale, StartPos.X.Offset + D.X, StartPos.Y.Scale, StartPos.Y.Offset + D.Y)
+            end
+        end
+    end)
+end
+
+function Functions.RefreshJumpWidget() RefreshWidget("Jump") end
+function Functions.RefreshThirdPersonWidget() RefreshWidget("ThirdPerson") end
+function Functions.RefreshWallPassWidget() RefreshWidget("WallPass") end
+function Functions.RefreshFlyWidget() RefreshWidget("Fly") end
+
+local function ConvertTrim(Text, ToEn)
+    if type(Text) ~= "string" or Text == "" then return Text end
+    local Lead, Core, Trail = string.match(Text, "^(%s*)(.-)(%s*)$")
+    if Core == "" then return Text end
+    local New = I18N.Convert(Core, ToEn)
+    if New == Core then return Text end
+    return Lead .. New .. Trail
+end
+
+local function TranslateInstance(D, ToEn)
+    pcall(function()
+        if D:IsA("TextLabel") or D:IsA("TextButton") then
+            local N = ConvertTrim(D.Text, ToEn)
+            if N ~= D.Text then D.Text = N end
+        elseif D:IsA("TextBox") then
+            local N = ConvertTrim(D.PlaceholderText, ToEn)
+            if N ~= D.PlaceholderText then D.PlaceholderText = N end
+        end
+    end)
+end
+
+local HubHooked = {}
+local function HookGui(G)
+    if HubHooked[G] then return end
+    HubHooked[G] = true
+    G.DescendantAdded:Connect(function(D)
+        if I18N.Lang == "en" then
+            task.defer(function() TranslateInstance(D, true) end)
+        end
+    end)
+end
+
+local function FindHubGui()
+    local Roots = {}
+    pcall(function() if typeof(gethui) == "function" then table.insert(Roots, gethui()) end end)
+    pcall(function() table.insert(Roots, game:GetService("CoreGui")) end)
+    pcall(function() table.insert(Roots, LocalPlayer:FindFirstChildOfClass("PlayerGui")) end)
+    for _, Root in ipairs(Roots) do
+        local Found
+        pcall(function()
+            for _, G in ipairs(Root:GetDescendants()) do
+                if G:IsA("ScreenGui") and G ~= ScreenGui then
+                    for _, D in ipairs(G:GetDescendants()) do
+                        if (D:IsA("TextLabel") or D:IsA("TextButton")) and string.find(string.lower(D.Text), "couriercat", 1, true) then
+                            Found = G
+                            return
+                        end
+                    end
+                end
+            end
+        end)
+        if Found then return Found end
+    end
+end
+
+local function ApplyLanguage()
+    local ToEn = I18N.Lang == "en"
+    for Id in pairs(Widgets) do RefreshWidget(Id) end
+    local Alive = {}
+    for _, G in ipairs(HubGuis) do
+        if G.Parent then table.insert(Alive, G) end
+    end
+    if #Alive == 0 then
+        local G = FindHubGui()
+        if G then table.insert(Alive, G); table.insert(HubGuis, G) end
+    end
+    if #Alive == 0 then return false end
+    for _, G in ipairs(Alive) do
+        HookGui(G)
+        for _, D in ipairs(G:GetDescendants()) do
+            TranslateInstance(D, ToEn)
+        end
+    end
+    return true
+end
+
+for _, G in ipairs(HubGuis) do HookGui(G) end
+if I18N.Lang == "en" then task.defer(ApplyLanguage) end
+
+Tabs.Misc:AddDropdown("Ngôn ngữ / Language", I18N.Lang == "en" and { "English", "Tiếng Việt" } or { "Tiếng Việt", "English" }, function(V)
+    local New = V == "English" and "en" or "vi"
+    if New == I18N.Lang then return end
+    I18N.Lang = New
+    I18N.Save()
+    local Ok = ApplyLanguage()
+    local Msg = New == "en" and "Switched to English." or "Đã chuyển sang Tiếng Việt."
+    if not Ok then
+        Msg = Msg .. (New == "en" and " Re-execute the script to update the menu." or " Chạy lại script để cập nhật menu.")
+    end
+end)
+
+local SecUtilJump  = MakeSection(Tabs.Utility, "Nút nhảy", true)
+local SecUtilThird = MakeSection(Tabs.Utility, "Góc nhìn 3", false)
+local SecUtilWall  = MakeSection(Tabs.Utility, "Xuyên tường", false)
+
+SecUtilJump:AddSwitch("Nút nhảy", false, function(S)
+    SetWidget("Jump", S, "Nút nhảy", 0,
+        function() return State.EnableCharacterJump end,
+        function()
+            State.EnableCharacterJump = not State.EnableCharacterJump
+            if Character then Character:SetAttribute("CanJump", State.EnableCharacterJump and true or OldJump) end
+        end)
+end)
+
+SecUtilJump:AddSwitch("Khoá nút nhảy", false, function(S)
+    WidgetLock.Jump = S
+end)
+
+SecUtilThird:AddSwitch("Nút góc nhìn 3", false, function(S)
+    SetWidget("ThirdPerson", S, "Góc nhìn 3", 44,
+        function() return State.ThirdPerson end,
+        function()
+            State.ThirdPerson = not State.ThirdPerson
+            if Functions.RefreshThirdPersonParts then Functions.RefreshThirdPersonParts() end
+        end)
+end)
+
+SecUtilThird:AddSwitch("Khoá nút góc nhìn", false, function(S)
+    WidgetLock.ThirdPerson = S
+end)
+
+SecUtilWall:AddSwitch("Xuyên tường", false, function(S)
+    State.WallPass = S
+    Functions.RefreshWallPassWidget()
+end)
+
+SecUtilWall:AddSlider("Tốc độ xuyên", 1, 2.5, 2.25, function(v)
+    State.WallPassSpeed = v
+end, 2)
+
+SecUtilWall:AddSwitch("Nút xuyên tường", false, function(S)
+    SetWidget("WallPass", S, "Xuyên tường", 88,
+        function() return State.WallPass end,
+        function() State.WallPass = not State.WallPass end)
+end)
+
+SecUtilWall:AddSwitch("Khoá nút xuyên tường", false, function(S)
+    WidgetLock.WallPass = S
+end)
+
+
+do
+    local SecUtilFlyChar = MakeSection(Tabs.Utility, "Bay", false)
+    local FlyBody
+
+    local function StopFly()
+        if Connections.CharFly then Connections.CharFly:Disconnect(); Connections.CharFly = nil end
+        if FlyBody then FlyBody:Destroy(); FlyBody = nil end
+        if Humanoid then pcall(function() Humanoid.PlatformStand = false end) end
+    end
+
+    function Functions.SetCharFly(On)
+        State.Fly = On and true or false
+        Functions.RefreshFlyWidget()
+        StopFly()
+        if not On then return end
+        FlyBody = Instance.new("BodyVelocity")
+        FlyBody.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+        FlyBody.Velocity = Vector3.zero
+        Connections.CharFly = RunService.Heartbeat:Connect(function()
+            if not State.Fly or State.Freecam or not Humanoid or not RootPart or not RootPart.Parent then
+                if FlyBody then FlyBody.Velocity = Vector3.zero end
+                return
+            end
+            local Cam = Workspace.CurrentCamera
+            if not Cam then return end
+            local Rel = Cam.CFrame:VectorToObjectSpace(Humanoid.MoveDirection)
+            local Dir = Cam.CFrame.LookVector * -Rel.Z + Cam.CFrame.RightVector * Rel.X
+            if Dir.Magnitude > 1 then Dir = Dir.Unit end
+            FlyBody.Velocity = Dir * State.FlySpeed
+            if FlyBody.Parent ~= RootPart then FlyBody.Parent = RootPart end
+        end)
+    end
+
+    SecUtilFlyChar:AddSwitch("Bay", false, function(S)
+        Functions.SetCharFly(S)
+    end)
+
+    SecUtilFlyChar:AddSlider("Tốc độ bay", 10, 150, 30, function(v)
+        State.FlySpeed = v
+    end)
+
+    SecUtilFlyChar:AddSwitch("Nút bay", false, function(S)
+        SetWidget("Fly", S, "Bay", 132,
+            function() return State.Fly end,
+            function() Functions.SetCharFly(not State.Fly) end)
+    end)
+
+    SecUtilFlyChar:AddSwitch("Khoá nút bay", false, function(S)
+        WidgetLock.Fly = S
+    end)
+end
+
+do
+    local SecUtilFly = MakeSection(Tabs.Utility, "Freecam", false)
+    SecUtilFly:AddSwitch("Nút Freecam", false, function(S)
+        SetWidget("Freecam", S, "Freecam", 176,
+            function() return State.Freecam end,
+            function() Functions.SetFreecam(not State.Freecam) end)
+        if not S and State.Freecam then Functions.SetFreecam(false) end
+    end)
+    SecUtilFly:AddSwitch("Khoá nút Freecam", false, function(S)
+        WidgetLock.Freecam = S
+    end)
+end
+SecPlayer:AddSwitch("Nhảy vô hạn", false, function(S) State.InfiniteJumps = S end)
+
+do
+    local Built = tick()
+    SecPlayer:AddSlider("Sức nhảy", 10, 300, 50, function(v)
+        if v == 50 and not State.JumpPowerCustom and tick() - Built < 2 then return end
+        State.JumpPower = v
+        State.JumpPowerCustom = true
+        if Functions.ApplyJumpPower then Functions.ApplyJumpPower() end
+    end)
+end
+
+do
+    local Jump = { Last = 0, Btn = nil, BaseVelocity = 50 }
+    Globals.Jump = Jump
+
+    function Functions.CaptureJumpBase(Hum)
+        if not Hum or State.JumpPowerCustom then return end
+        local V = Hum.UseJumpPower and Hum.JumpPower or math.sqrt(2 * Workspace.Gravity * Hum.JumpHeight)
+        if V and V > 1 then Jump.BaseVelocity = V end
+    end
+
+    function Functions.GetJumpVelocity()
+        if State.JumpPowerCustom then return State.JumpPower end
+        return Jump.BaseVelocity
+    end
+
+    function Functions.ApplyJumpPower()
+        local Hum, Char = Humanoid, Character
+        if not State.JumpPowerCustom or not Hum or not Char or not Hum.Parent then return end
+        if not (Char:GetAttribute("CanJump") ~= false or State.EnableCharacterJump or State.InfiniteJumps) then return end
+        local P = State.JumpPower
+        if Hum.UseJumpPower then
+            if Hum.JumpPower ~= P then Hum.JumpPower = P end
+        else
+            local H = P * P / (2 * Workspace.Gravity)
+            if math.abs(Hum.JumpHeight - H) > 0.001 then Hum.JumpHeight = H end
+        end
+    end
+
+    local function Perform()
+        if not State.InfiniteJumps or State.Freecam then return end
+        local Hum, Root, Char = Humanoid, RootPart, Character
+        if not Hum or not Root or not Char or not Hum.Parent or Hum.Health <= 0 then return end
+        if Hum.Sit or Root.Anchored or Functions.GetMinecart() or Char:GetAttribute("Hiding") == true then return end
+        if Functions.IsCrouchForced() then return end
+        local Now = tick()
+        if Now - Jump.Last < 0.12 then return end
+        Jump.Last = Now
+        Functions.ApplyJumpPower()
+        local Power = Functions.GetJumpVelocity()
+        Hum:ChangeState(Enum.HumanoidStateType.Jumping)
+        local V = Root.AssemblyLinearVelocity
+        Root.AssemblyLinearVelocity = Vector3.new(V.X, Power, V.Z)
+    end
+
+    if Connections.InfiniteJumpRequest then Connections.InfiniteJumpRequest:Disconnect() end
+    Connections.InfiniteJumpRequest = UserInputService.JumpRequest:Connect(Perform)
+
+    local function FindJumpButton()
+        local PG = LocalPlayer:FindFirstChild("PlayerGui")
+        local MainUI = PG and PG:FindFirstChild("MainUI")
+        local MF = MainUI and MainUI:FindFirstChild("MainFrame")
+        local MB = MF and MF:FindFirstChild("MobileButtons")
+        return MB and MB:FindFirstChild("JumpButton")
+    end
+
+    Connections.InfiniteJumpButton = task.spawn(function()
+        while true do
+            local Btn = FindJumpButton()
+            if Btn ~= Jump.Btn then
+                if Connections.InfiniteJumpButtonConn then
+                    Connections.InfiniteJumpButtonConn:Disconnect()
+                    Connections.InfiniteJumpButtonConn = nil
+                end
+                Jump.Btn = Btn
+                if Btn and Btn:IsA("GuiButton") then
+                    Connections.InfiniteJumpButtonConn = Btn.MouseButton1Down:Connect(Perform)
+                end
+            end
+            task.wait(0.5)
+        end
+    end)
+end
+
+local AutoDoor = { On = false, Room = nil, Idx = nil, Dir = nil, LastOpen = 0, LockNotified = false }
+
+local function AutoDoorFlat(V)
+    return Vector3.new(V.X, 0, V.Z)
+end
+
+local function AutoDoorNodes(Room)
+    local Folder = Room:FindFirstChild("PathfindNodes")
+    if not Folder then return nil end
+    local List = {}
+    for _, P in Folder:GetChildren() do
+        if P:IsA("BasePart") then table.insert(List, P) end
+    end
+    table.sort(List, function(A, B) return (tonumber(A.Name) or 0) < (tonumber(B.Name) or 0) end)
+    return List
+end
+
+Connections.AutoDoorLoop = RunService.Heartbeat:Connect(function()
+    AutoDoor.Dir = nil
+    if not AutoDoor.On or not Character or not RootPart then return end
+    if Character:GetAttribute("Hiding") == true or Functions.GetMinecart() then return end
+    local Num = tonumber(LocalPlayer:GetAttribute("CurrentRoom"))
+    local Room = Num and CurrentRooms:FindFirstChild(tostring(Num))
+    if not Room then return end
+    if AutoDoor.Room ~= Room then
+        AutoDoor.Room = Room
+        AutoDoor.Idx = nil
+        AutoDoor.LockNotified = false
+    end
+    local Pos = RootPart.Position
+    local Nodes = AutoDoorNodes(Room)
+    local Count = Nodes and #Nodes or 0
+    if Count > 0 then
+        if not AutoDoor.Idx then
+            local Best, BestD = 1, math.huge
+            for I, N in Nodes do
+                local D = (AutoDoorFlat(N.Position) - AutoDoorFlat(Pos)).Magnitude
+                if D < BestD then Best, BestD = I, D end
+            end
+            AutoDoor.Idx = Best
+        end
+        while AutoDoor.Idx <= Count and (AutoDoorFlat(Nodes[AutoDoor.Idx].Position) - AutoDoorFlat(Pos)).Magnitude < 4 do
+            AutoDoor.Idx += 1
+        end
+    end
+    local Door = Room:FindFirstChild("Door")
+    local DoorPart = Door and Door:FindFirstChild("Door")
+    local Locked = Door ~= nil and Door:FindFirstChild("Lock") ~= nil
+    if Door and DoorPart and not Locked then
+        Functions.SetupDoorReach(Door)
+        local ClientOpen = Door:FindFirstChild("ClientOpen")
+        local Now = tick()
+        if ClientOpen and not DoorReachState.Done[Door] and (DoorPart.Position - Pos).Magnitude < 25 and Now - AutoDoor.LastOpen > 1.5 then
+            AutoDoor.LastOpen = Now
+            ClientOpen:FireServer()
+        end
+    end
+    local Target
+    if Count > 0 and AutoDoor.Idx <= Count then
+        Target = Nodes[AutoDoor.Idx].Position
+    elseif DoorPart then
+        if Locked then
+            if not AutoDoor.LockNotified then
+                AutoDoor.LockNotified = true
+                Functions.Notify("Auto cửa", "Cửa bị khoá, cần chìa khoá", "info")
+            end
+            return
+        end
+        local From = Count > 0 and Nodes[Count].Position or Pos
+        local Forward = AutoDoorFlat(DoorPart.Position - From)
+        Target = DoorPart.Position + (Forward.Magnitude > 0.1 and Forward.Unit or Vector3.zero) * 8
+    else
+        return
+    end
+    local Dir = AutoDoorFlat(Target - Pos)
+    if Dir.Magnitude > 0.5 then AutoDoor.Dir = Dir.Unit end
+end)
+
+Functions.RegisterMoveFilter("AutoDoor", function(Mode, Vec)
+    local Dir = AutoDoor.Dir
+    if not AutoDoor.On or not Dir then return nil end
+    if typeof(Vec) == "Vector3" and Vec.Magnitude > 0.2 then return nil end
+    local Cam = Workspace.CurrentCamera
+    if not Cam then return nil end
+    local Rel = Cam.CFrame:VectorToObjectSpace(Dir)
+    local Out = Vector3.new(Rel.X, 0, Rel.Z)
+    if Out.Magnitude < 0.01 then return nil end
+    return Out.Unit
+end, 50)
+
+SecInteract:AddSwitch("Mở cửa từ xa", false, function(S)
+    State.DoorReach  = S
+    DoorReachEnabled = S
+    if S then
+        Functions.ScanAllDoors()
+    else
+    end
+end)
+
+SecInteract:AddSlider("Tầm mở cửa", 1, 75, 75, function(V)
+    DoorReachDistance = V
+    State.DoorReachDistance = V
+end)
+
+SecInteract:AddSwitch("Tự đi qua cửa", false, function(S)
+    State.AutoDoor = S
+    AutoDoor.On = S
+    AutoDoor.Room = nil
+    AutoDoor.Idx = nil
+    if S and not Globals.Controls then
+        Functions.Notify("Auto cửa", "Executor không hỗ trợ require, không thể điều khiển nhân vật", "info")
+    end
+end)
+
+local InstantItemExtras = {
+    { "Key", "Chìa khoá" }, { "KeyBackdoor", "Chìa khoá Backdoor" }, { "KeyElectrical", "Chìa khoá điện" },
+    { "KeyIron", "Chìa khoá sắt" }, { "GeneratorFuse", "Cầu chì máy phát" }, { "LiveHintBook", "Sách thư viện" }, { "LeverForGate", "Cần gạt" },
+}
+local InstantItemKnown = {}
+local function ItemLabel(Name, Alias) return Alias .. " [" .. Name .. "]" end
+local function LabelToItem(Label) return string.match(Label, "%[(.-)%]$") or Label end
+Functions.LabelToItem = LabelToItem
+
+local InstantItemOptions = {}
+local InstantItemLabels = {}
+
+local InstantItemDefaultCodes = {
+    "FuseObtain", "GeneratorFuse", "LiveHintBook", "Crucifix", "Bandage", "Battery", "LiveBreakerPolePickup", "LeverForGate",
+}
+do
+    local Names = {}
+    for Name in pairs(ItemNames) do table.insert(Names, Name) end
+    table.sort(Names)
+    for _, Name in ipairs(Names) do
+        InstantItemKnown[Name] = true
+        InstantItemLabels[Name] = ItemLabel(Name, ItemNames[Name])
+        table.insert(InstantItemOptions, InstantItemLabels[Name])
+    end
+    for _, E in ipairs(InstantItemExtras) do
+        if not InstantItemKnown[E[1]] then
+            InstantItemKnown[E[1]] = true
+            InstantItemLabels[E[1]] = ItemLabel(E[1], E[2])
+            table.insert(InstantItemOptions, InstantItemLabels[E[1]])
+        end
+    end
+end
+local InstantItemDefaults = {}
+for _, Code in ipairs(InstantItemDefaultCodes) do
+    if InstantItemLabels[Code] then
+        table.insert(InstantItemDefaults, InstantItemLabels[Code])
+    end
+end
+
+function Functions.GetPromptItemName(Prompt)
+    local P = Prompt and Prompt.Parent
+    if not P then return nil end
+    if Prompt.Name == "ModulePrompt" then return P.Name end
+    if InstantItemKnown[P.Name] then return P.Name end
+    return nil
+end
+
+function Functions.ApplyInstantItems()
+    for _, Prompt in Objects.Prompts do
+        if Prompt and Prompt.Parent then
+            local N = Functions.GetPromptItemName(Prompt)
+            if N then
+                local Old = Prompt:GetAttribute("HoldDuration_Old")
+                if Old == nil then
+                    Old = Prompt.HoldDuration
+                    Prompt:SetAttribute("HoldDuration_Old", Old)
+                end
+                Prompt.HoldDuration = (State.InstantPrompts or State.InstantItems[N]) and 0 or Old
+            end
+        end
+    end
+end
+
+function Functions.RegisterInstantItem(Name)
+    if InstantItemKnown[Name] then return end
+    InstantItemKnown[Name] = true
+    local DD = Functions.InstantItemDropdown
+    if DD and DD.AddOption then DD:AddOption(Name) end
+end
+
+SecInteract:AddSwitch("Tự tương tác", false, function(S)
+    State.AutoInteract = S
+    if S then  end
+end)
+
+SecInteract:AddSwitch("Tương tác nhanh", false, function(S)
+    State.InstantPrompts = S
+    for _, Prompt in Objects.Prompts do
+        if Prompt and Prompt.Parent then
+            local Old = Prompt:GetAttribute("HoldDuration_Old")
+            if Old == nil then
+                Old = Prompt.HoldDuration
+                Prompt:SetAttribute("HoldDuration_Old", Old)
+            end
+            Prompt.HoldDuration = S and 0 or Old
+        end
+    end
+    Functions.ApplyInstantItems()
+end)
+
+SecInteract:AddSlider("Tầm tương tác", 1, 2, 1, function(V)
+    State.PromptReach = V
+    for _, Prompt in Objects.Prompts do
+        if Prompt and Prompt.Parent then
+            local Old = Prompt:GetAttribute("MaxActivationDistance_Old")
+            if Old then Prompt.MaxActivationDistance = Old * V end
+        end
+    end
+end, 1)
+
+do
+    local SecInf = MakeSection(Tabs.General, "Vật phẩm vô hạn", false)
+    SecInf:AddSwitch("Vật phẩm vô hạn", false, function(S)
+        if S and typeof(fireproximityprompt) ~= "function" then
+            State.InfiniteItems = false
+            return
+        end
+        State.InfiniteItems = S
+    end)
+    local InfOptions = {
+        "Cậy cửa [Lockpick]", "Chìa khoá xương [SkeletonKey]", "Kéo [Shears]", "Đa dụng [Multitool]",
+    }
+    local InfDD = SecInf:AddMultiDropdown("Chọn vật phẩm vô hạn", InfOptions, function(List)
+        for K in pairs(State.InfiniteItemsList) do State.InfiniteItemsList[K] = false end
+        for _, Label in ipairs(List) do
+            State.InfiniteItemsList[Functions.LabelToItem(Label)] = true
+        end
+    end)
+    SecInf:AddButton("Chọn tất cả vật phẩm vô hạn", "Chọn", function()
+        if InfDD then InfDD:SelectAll() end
+    end)
+end
+
+Tabs.General:AddButton("Chơi lại", "Bấm", function()
+    if RemotesFolder and RemotesFolder:FindFirstChild("PlayAgain") then RemotesFolder.PlayAgain:FireServer() end
+end)
+
+Tabs.General:AddButton("Về sảnh", "Bấm", function()
+    if RemotesFolder and RemotesFolder:FindFirstChild("Lobby") then RemotesFolder.Lobby:FireServer() end
+end)
+
+Tabs.General:AddButton("Hồi sinh", "Bấm", function()
+    if RemotesFolder and RemotesFolder:FindFirstChild("Revive") then RemotesFolder.Revive:FireServer() end
+end)
+
+local SecCh1 = MakeSection(Tabs.Exploits, "Doors Chapter 1", true)
+local SecCh2 = MakeSection(Tabs.Exploits, "Doors Chapter 2", false)
+local SecFun = MakeSection(Tabs.Exploits, "Doors giải trí", false)
+
+SecCh2:AddSwitch("Anti Giggle", false, function(S)
+    State.BypassGiggle = S
+    for _, O in Objects.Entities do
+        if O.Name == "GiggleCeiling" then
+            for _, D in O:GetDescendants() do
+                if D.Name == "Hitbox" and D:IsA("BasePart") then
+                    D.CanTouch = not S
+                end
+            end
+            if S and not O:GetAttribute("_GiggleWatcher") then
+                O:SetAttribute("_GiggleWatcher", true)
+                local HC = O.DescendantAdded:Connect(function(D)
+                    if State.BypassGiggle and D.Name == "Hitbox" and D:IsA("BasePart") then
+                        D.CanTouch = false
+                    end
+                end)
+                ObjConns[HC] = true
+            end
+        end
+    end
+end)
+
+SecCh1:AddSwitch("Anti Dupe", false, function(S)
+    State.BypassDupe = S
+    for _, O in Objects.Traps do
+        if O.Name == "DoorFake" or O.Name == "FakeDoor" then
+            if O:FindFirstChild("Hidden") then O.Hidden.CanTouch = not S end
+            if O:FindFirstChild("Lock") and O.Lock:FindFirstChild("UnlockPrompt") then O.Lock.UnlockPrompt.Enabled = not S end
+        end
+    end
+end)
+
+local function FireEyesBypass()
+    if RemotesFolder and RemotesFolder:FindFirstChild("MotorReplication") then
+        if Floor == "Fools" or Floor == "OldHotel" then RemotesFolder.MotorReplication:FireServer(0, 65, 0, false)
+        else RemotesFolder.MotorReplication:FireServer(-650) end
+    end
+end
+
+SecCh1:AddSwitch("Anti Eyes", false, function(S)
+    State.BypassEyes = S
+    if S then FireEyesBypass() end
+end)
+
+SecFun:AddSwitch("Anti Lookman", false, function(S)
+    State.BypassLookman = S
+    if S then FireEyesBypass() end
+end)
+
+SecCh2:AddSwitch("Anti Gloombat", false, function(S)
+    State.BypassGloombatEggs = S
+    for _, O in Objects.Traps do
+        if O.Name == "GloomPile" then
+            for _, P in O:GetDescendants() do
+                if P:IsA("BasePart") then P.CanTouch = not S end
+            end
+        end
+    end
+end)
+
+SecFun:AddSwitch("Anti Killbricks", false, function(S)
+    State.BypassKillbricks = S
+    for _, O in Objects.Obstructions do if O.Name == "Lava" then O.CanTouch = not S end end
+end)
+
+SecCh1:AddSwitch("Anti Snare", false, function(S)
+    State.BypassSnare = S
+    for _, O in Objects.Entities do
+        if O.Name == "Snare" then for _, P in O:GetDescendants() do if P:IsA("BasePart") then P.CanTouch = not S end end end
+    end
+end)
+
+SecFun:AddSwitch("Anti Vacuum", false, function(S)
+    State.BypassVacuum = S
+    for _, O in Objects.Traps do
+        if O.Name == "SideroomSpace" then
+            local Col = O:FindFirstChild("Collision")
+            if Col then Col.CanCollide = S; Col.CanTouch = not S end
+        end
+    end
+end)
+
+SecFun:AddSwitch("Anti Banana", false, function(S)
+    State.BypassBanana = S
+    for _, O in Objects.Traps do
+        if O.Name == "BananaPeel" then O.CanTouch = not S end
+    end
+end)
+
+SecCh1:AddSwitch("Anti Jeff", false, function(S)
+    State.BypassJeff = S
+    for _, O in Objects.Traps do
+        if O.Name == "JeffTheKiller" then
+            for _, P in O:GetDescendants() do
+                if P:IsA("BasePart") then P.CanCollide = not S; P.CanTouch = not S end
+            end
+            local Hum = O:FindFirstChild("Humanoid")
+            if S and Hum then Hum.Health = 0 end
+        end
+    end
+end)
+
+local function SwapDamageRemotes(Keys, S)
+    if not RemotesFolder then return end
+    for _, Key in Keys do
+        local Fake, Real = FakeEvents[Key], FakeEvents[Key .. "_Real"]
+        if Real then
+            if S then Fake.Parent = RemotesFolder; Real.Parent = nil
+            else Real.Parent = RemotesFolder; Fake.Parent = nil end
+        end
+    end
+end
+
+SecCh1:AddSwitch("Anti Screech,Halt", false, function(S)
+    State.NoScreechDamage = S
+    State.NoHaltDamage = S
+    SwapDamageRemotes({ "Screech", "Shade" }, S)
+end)
+
+SecFun:AddSwitch("Anti A-90,Surge", false, function(S)
+    State.NoA90Damage = S
+    State.NoSurgeDamage = S
+    SwapDamageRemotes({ "A90", "Surge" }, S)
+end)
+
+SecCh1:AddSwitch("Tắt Jumpscare", false, function(S)
+    State.DisableEntityJumpscares = S
+    if ModuleRefs.SpiderJumpscare then ModuleRefs.SpiderJumpscare.Name = S and "SpiderJumpscare_Disabled" or "SpiderJumpscare" end
+    for _, J in ipairs(JumpscareModules) do
+        if J and J.Parent then
+            local Orig = J:GetAttribute("OriginalName") or J.Name:gsub("_Disabled$", "")
+            J.Name = S and (Orig .. "_Disabled") or Orig
+        end
+    end
+end)
+
+local function SetEntityModules(Pairs, On)
+    pcall(Functions.ResolveModules)
+    for _, Pair in ipairs(Pairs) do
+        local Ref, Base = ModuleRefs[Pair[1]], Pair[2]
+        if Ref and Ref.Parent then Ref.Name = On and (Base .. "_Disabled") or Base end
+    end
+end
+
+SecCh1:AddSwitch("Xoá Screech", false, function(S)
+    State.RemoveScreech = S
+    SetEntityModules({ { "Screech", "Screech" }, { "GlitchScreech", "GlitchScreech" } }, S)
+end)
+
+SecCh1:AddSwitch("Xoá Halt", false, function(S)
+    State.RemoveHalt = S
+    SetEntityModules({ { "Shade", "Shade" } }, S)
+end)
+
+SecCh2:AddSwitch("Xoá Dread", false, function(S)
+    State.RemoveDread = S
+    SetEntityModules({ { "Dread", "Dread" } }, S)
+end)
+
+SecCh2:AddSwitch("Xoá Surge", false, function(S)
+    State.RemoveSurge = S
+    if Globals.SurgeFrame and Globals.SurgeFrame.Parent then
+        Globals.SurgeFrame.Name = S and "SurgeVignette_Disabled" or "SurgeVignette"
+    end
+end)
+
+SecFun:AddSwitch("Xoá A-90", false, function(S)
+    State.RemoveA90 = S
+    SetEntityModules({ { "A90", "A90" } }, S)
+end)
+
+local function UpdateBeamVisibility(BeamTable, Visible)
+    local Vis = Visible and 0 or 1
+    local Seq = NumberSequence.new({ NumberSequenceKeypoint.new(0, Vis), NumberSequenceKeypoint.new(1, Vis) })
+    for _, Beam in BeamTable do if Beam and Beam.Parent then Beam.Transparency = Seq end end
+end
+local function UpdateBeamColor(BeamTable, Value)
+    local Seq = ColorSequence.new({ ColorSequenceKeypoint.new(0, Value), ColorSequenceKeypoint.new(1, Value) })
+    for _, Beam in BeamTable do if Beam and Beam.Parent then Beam.Color = Seq end end
+end
+
+local SecSeek   = MakeSection(Tabs.Floors, "Seek", true)
+local SecEye    = MakeSection(Tabs.Floors, "Eyestalk", false)
+local SecFigure = MakeSection(Tabs.Floors, "Figure", false)
+local SecFloorBypass = MakeSection(Tabs.Floors, "Bypass", false)
+SecFloorBypass:AddSwitch("Hồi sinh vô hạn (Fools/OldHotel)", false, function(S)
+    State.AutoRevive = S
+end)
+
+SecSeek:AddSwitch("Đường Seek", false, function(S) State.ShowSeekPath = S; UpdateBeamVisibility(Objects.SeekHighlights, S) end)
+
+Globals.ColorChoices = { ["Hồng"] = Color3.fromRGB(255, 105, 180), ["Xanh lá"] = Color3.fromRGB(0, 255, 0), ["Xanh biển"] = Color3.fromRGB(0, 120, 255), ["Đen"] = Color3.fromRGB(0, 0, 0) }
+
+SecSeek:AddDropdown("Màu Seek", { "Xanh lá", "Hồng", "Xanh biển", "Đen" }, function(V)
+    local C = Globals.ColorChoices[V]
+    if C then State.ShowSeekPathColor = C; UpdateBeamColor(Objects.SeekHighlights, C) end
+end)
+
+SecEye:AddSwitch("Đường Eyestalk", false, function(S) State.ShowEyestalkPath = S; UpdateBeamVisibility(Objects.EyestalkHighlights, S) end)
+
+SecEye:AddDropdown("Màu Eyestalk", { "Xanh biển", "Hồng", "Xanh lá", "Đen" }, function(V)
+    local C = Globals.ColorChoices[V]
+    if C then State.ShowEyestalkPathColor = C; UpdateBeamColor(Objects.EyestalkHighlights, C) end
+end)
+
+SecSeek:AddSwitch("Tự lái Minecart", false, function(S) Modules.MinecartAutoDrive.SetEnabled(S) end)
+
+SecSeek:AddButton("Tự hoàn thành Dam Seek", "Bấm", function()
+    Functions.RunAutoDam()
+end)
+
+SecSeek:AddSwitch("Bỏ chướng ngại", false, function(S)
+    State.BypassSeekObstructions = S
+    for _, Obj in Objects.SeekObstructions do
+        if Obj and Obj.Parent then
+            Obj.CanTouch = not S
+            if Obj.Name == "SeekFloodline" then Obj.CanCollide = S end
+        end
+    end
+    for _, Bridge in Objects.SeekBridges do
+        if Bridge and Bridge.Parent then Bridge.CanCollide = S; Bridge.Transparency = S and 0 or 1 end
+    end
+end)
+
+SecSeek:AddSwitch("Anti Seeking Wall", false, function(S)
+    State.BypassSeekingWall = S
+    for _, O in Objects.Obstructions do
+        if O.Name == "ScaryWall" then
+            for _, P in O:GetDescendants() do
+                if P:IsA("BasePart") then P.CanTouch = not S; P.CanCollide = not S end
+            end
+        end
+    end
+end)
+
+SecSeek:AddSwitch("Xoá trigger Seek", false, function(S)
+    State.RemoveSeekTrigger = S
+    if S then
+        for _, O in Objects.EventTriggers do Functions.StartSeekTrigger(O) end
+    end
+end)
+
+SecFigure:AddSwitch("Auto Minigame(beta)", false, function(S)
+    State.AutoHeartbeatMinigame = S
+end)
+
+SecFigure:AddSwitch("Tự mở khoá thư viện", false, function(S)
+    State.AutoUnlockPadlock = S
+end)
+
+SecFigure:AddSlider("Cự ly mở khoá", 1, 50, 10, function(V)
+    State.AutoUnlockDistance = V
+end)
+
+SecFigure:AddSwitch("Tự giải cầu giao", false, function(S)
+    State.AutoBreakerBox = S
+    Globals.BreakerBoxNotified         = false
+    Globals.BreakerBoxStartNotified    = false
+    Globals.BreakerBoxFinishedNotified = false
+    if S then
+        local BreakerBox = CurrentRooms:FindFirstChild("ElevatorBreaker", true)
+        if BreakerBox then
+            if not Globals.BreakerBoxInteracted then
+                Globals.BreakerBoxNotified = true
+            else
+                pcall(function() RemotesFolder.EBF:FireServer() end)
+            end
+        else
+        end
+    else
+    end
+end)
+
+local ESPApply, ESPWanted = {}, {}
+Globals.ESPMuteOn = false
+Globals.ESPMuteSel = {}
+local ESPApplied = {}
+
+ESPApply.Door = function(S)
+    State.DoorESP = S
+    State.LadderESP = S
+    for _, O in Objects.Doors do
+        if S then Functions.AddESP({ Object = O, Text = "Cửa " .. Functions.GetDoorNumber(O), Color = State.DoorColor, Priority = 100 }, true)
+        else Functions.RemoveESP(O) end
+    end
+    for _, O in Objects.Ladders do
+        if O.Name == "Ladder" then
+            if S then Functions.AddESP({ Object = O, Text = "Thang", Color = State.LadderColor }, true)
+            else Functions.RemoveESP(O) end
+        end
+    end
+end
+
+ESPApply.Entity = function(S)
+    State.EntityESP = S
+    for _, O in Objects.Entities do
+        if S then
+            Functions.AddESP({ Object = O, Text = Functions.GetEntityText(O), Color = State.EntityColor, AlwaysTracer = (O.Name ~= "Snare"), NoTracer = (O.Name == "Snare") }, false)
+        else Functions.RemoveESP(O) end
+    end
+
+    for _, O in Objects.Traps do
+        if O.Name == "DoorFake" or O.Name == "FakeDoor" then
+            if S then
+                Functions.AddESP({ Object = O, Text = "Dupe", Color = State.EntityColor, AlwaysTracer = true }, O:GetAttribute("ParentRoom") ~= nil)
+            else
+                Functions.RemoveESP(O)
+            end
+        end
+    end
+end
+
+ESPApply.Item = function(S)
+    State.ItemESP = S
+    State.LeverESP = S
+    State.HintBookESP = S
+    for _, O in Objects.Items do
+        if S then
+            local Label = O:GetAttribute("ESP_Label") or ItemNames[O.Name] or O.Name
+            local Col = State.ItemColor
+            if O.Name == "Key" then Col = Color3.fromRGB(255, 215, 0) end
+            if O.Name == "LotusPetalPickup" then Col = State.LotusColor end
+            Functions.AddESP({ Object = O, Text = Label, Color = Col }, O:GetAttribute("ParentRoom") ~= nil)
+        else
+            Functions.RemoveESP(O)
+        end
+    end
+end
+
+ESPApply.Player = function(S)
+    State.PlayerESP = S
+    for _, P in Services.Players:GetPlayers() do
+        if P ~= LocalPlayer and P.Character then
+            if S then Functions.AddESP({ Object = P.Character, Text = P.Name, Color = State.PlayerColor })
+            else Functions.RemoveESP(P.Character) end
+        end
+    end
+end
+
+ESPApply.Chest = function(S)
+    State.ChestESP = S
+    for _, O in Objects.Chests do
+        if S then Functions.AddESP({ Object = O, Text = Functions.IsChestVine(O.Name) and "Rương rêu" or "Rương", Color = State.ChestColor }, (not Functions.IsChestVine(O.Name)) or O:GetAttribute("ParentRoom") ~= nil)
+        else Functions.RemoveESP(O) end
+    end
+end
+
+ESPApply.Hiding = function(S)
+    State.HidingESP = S
+    for _, O in Objects.HidingSpots do
+        if S then Functions.AddESP({ Object = O, Text = "Tủ", Color = State.HidingColor }, true)
+        else Functions.RemoveESP(O) end
+    end
+end
+
+ESPApply.Gold = function(S)
+    State.GoldESP = S
+    for _, O in Objects.Gold do
+        if S then Functions.AddESP({ Object = O, Text = "Vàng", Color = State.GoldColor }, true)
+        else Functions.RemoveESP(O) end
+    end
+end
+
+local ESPOrder = { "Door", "Entity", "Item", "Player", "Chest", "Hiding", "Gold" }
+
+local function IsESPMuted(Key)
+    if Globals.FreecamESPOff == true then return true end
+    return Globals.ESPMuteOn == true and Globals.ESPMuteSel[Key] == true
+end
+
+local function SyncESP(Key)
+    local Want = ESPWanted[Key] == true and not IsESPMuted(Key)
+    if Want ~= (ESPApplied[Key] == true) then
+        ESPApplied[Key] = Want
+        pcall(ESPApply[Key], Want)
+    end
+end
+
+local function BindESPSwitch(Title, Key)
+    Tabs.Visuals:AddSwitch(Title, false, function(S)
+        ESPWanted[Key] = S and true or false
+        SyncESP(Key)
+    end)
+end
+
+BindESPSwitch("ESP Cửa & Thang", "Door")
+BindESPSwitch("ESP Thực thể", "Entity")
+
+Tabs.Visuals:AddSwitch("Hiện tên quái vật", false, function(S)
+    State.EntityNameESP = S
+    for _, O in Objects.Entities do
+        if ESP.ElementsEnabled[O] then ESP.TextTable[O] = Functions.GetEntityText(O) end
+    end
+end)
+
+BindESPSwitch("ESP Vật phẩm", "Item")
+BindESPSwitch("ESP Người", "Player")
+BindESPSwitch("ESP Rương", "Chest")
+BindESPSwitch("ESP Chỗ trốn", "Hiding")
+BindESPSwitch("ESP Vàng", "Gold")
+
+local SecUtilESP = MakeSection(Tabs.Utility, "Tắt ESP tạm thời", false)
+local ESPTitles = {
+    Door = "ESP Cửa & Thang", Entity = "ESP Thực thể", Item = "ESP Vật phẩm", Player = "ESP Người",
+    Chest = "ESP Rương", Hiding = "ESP Chỗ trốn", Gold = "ESP Vàng",
+}
+
+local function SetESPMute(On)
+    Globals.ESPMuteOn = On and true or false
+    for _, Key in ipairs(ESPOrder) do SyncESP(Key) end
+end
+
+function Functions.SetFreecamESPOff(On)
+    Globals.FreecamESPOff = On and true or false
+    for _, Key in ipairs(ESPOrder) do SyncESP(Key) end
+end
+
+SecUtilESP:AddSwitch("Nút tắt ESP", false, function(S)
+    SetWidget("ESPMute", S, "Tắt ESP", 132,
+        function() return Globals.ESPMuteOn end,
+        function() SetESPMute(not Globals.ESPMuteOn) end)
+
+    if not S and Globals.ESPMuteOn then
+        SetESPMute(false)
+    end
+end)
+
+SecUtilESP:AddSwitch("Khoá nút tắt ESP", false, function(S)
+    WidgetLock.ESPMute = S
+end)
+
+for _, Key in ipairs(ESPOrder) do
+    SecUtilESP:AddSwitch("Chọn tắt: " .. ESPTitles[Key], false, function(S)
+        Globals.ESPMuteSel[Key] = S and true or false
+        SyncESP(Key)
+    end)
+end
+
+Tabs.Visuals:AddSwitch("ESP Cầu vồng", false, function(S) State.ESPRainbow = S; ESP.Rainbow = S end)
+
+Tabs.Visuals:AddSwitch("khoảng cách", false, function(S) State.ESPShowDistance = S; ESP.ShowDistance = S end)
+
+ESP.TracerOrigin = "Bottom"
+ESP.TracerSize = 0.75
+Tabs.Visuals:AddSwitch("Đường Kẻ", false, function(S)
+    State.ESPTracers = S
+    ESP.TracerOrigin = "Bottom"
+    ESP.TracerSize = 0.75
+    ESP:SetTracers(S)
+end)
+
+Tabs.Visuals:AddTextBox("Cỡ chữ ESP", "20", function(T)
+    local V = tonumber(T) or 20
+    State.ESPTextSize = V
+    ESP:SetTextSize(V)
+end)
+
+Tabs.Visuals:AddSwitch("Bỏ Cutscene", false, function(S)
+    State.RemoveCutscenes = S
+    local CutsceneNames = {"Figure","FigureEnd","FigureHotelEnd","FigureHotelFire","SeekIntroFools","SeekIntroHotel","SeekIntroMines","SewerSeekLower","GrumbleNestEnd","EyestalkIntro","_SeekCutscene"}
+    local Cutscenes = Functions.GetCutscenes(); if not Cutscenes then return end
+    for _, O in Cutscenes:GetChildren() do
+        if O:IsA("ModuleScript") then
+            local Orig = O:GetAttribute("OriginalName") or O.Name
+            if table.find(CutsceneNames, Orig) or Orig:find("SeekCutscene", 1, true) then
+                O:SetAttribute("OriginalName", Orig)
+                O.Name = S and (Orig .. "_Disabled") or Orig
+            end
+        end
+    end
+end)
+
+Tabs.Visuals:AddSwitch("Cảnh báo thực thể", true, function(S)
+    NotifyEnabled = S
+    if not S then
+        ESP:ClearEntityAlerts()
+        ESP:RefreshEntityAlertLabel()
+    end
+end)
+
+do
+    local Fly = {
+        Active = false, Conns = {}, Touches = {},
+        Yaw = 0, Pitch = 0, Pos = Vector3.zero, Pad = Vector3.zero,
+        Char = nil, Hum = nil, Root = nil, Frozen = nil, Saved = nil,
+        Pinned = false,
+        RMB = false, MouseSet = false, PrevMouse = nil,
+    }
+    Globals.Fly = Fly
+    local StepName = "DoorsFreecam"
+    local MaxPitch = math.rad(89)
+
+    local function Rotate(Dx, Dy, Sens)
+        Sens = Sens * (State.FreecamSens or 1)
+        Fly.Yaw = Fly.Yaw - Dx * Sens
+        Fly.Pitch = math.clamp(Fly.Pitch - Dy * Sens, -MaxPitch, MaxPitch)
+    end
+
+    local function ReadMove(Cam)
+        local V
+        local Ctl = Globals.Controls
+        if Ctl and Globals.OriginalGetMoveVector then
+            local Ok, R = pcall(Globals.OriginalGetMoveVector, Ctl)
+            if Ok and typeof(R) == "Vector3" then V = R end
+        end
+        local Typing = UserInputService:GetFocusedTextBox() ~= nil
+        if not V then
+            V = Vector3.zero
+            if not Typing then
+                local X = (UserInputService:IsKeyDown(Enum.KeyCode.D) and 1 or 0) - (UserInputService:IsKeyDown(Enum.KeyCode.A) and 1 or 0)
+                local Z = (UserInputService:IsKeyDown(Enum.KeyCode.S) and 1 or 0) - (UserInputService:IsKeyDown(Enum.KeyCode.W) and 1 or 0)
+                V = Vector3.new(X, 0, Z)
+            end
+        end
+        local Up = 0
+        if not Typing then
+            if UserInputService:IsKeyDown(Enum.KeyCode.Space) or UserInputService:IsKeyDown(Enum.KeyCode.E) then Up += 1 end
+            if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.Q) then Up -= 1 end
+        end
+        return V, math.clamp(Up, -1, 1)
+    end
+
+    local function Step(Dt)
+        if not Fly.Active then return end
+        local Cam = Workspace.CurrentCamera
+        local Char, Hum, Root = Fly.Char, Fly.Hum, Fly.Root
+        if not Cam or not Char or Character ~= Char or not Char.Parent or not Hum.Parent or not Root.Parent or Hum.Health <= 0 then
+            task.defer(Functions.SetFreecam, false, true)
+            return
+        end
+
+        if Cam.CameraType ~= Enum.CameraType.Scriptable then Cam.CameraType = Enum.CameraType.Scriptable end
+
+        if Hum.Jump and not Functions.GetMinecart() then Hum.Jump = false end
+        local Local, Up = ReadMove(Cam)
+
+        if Fly.Pad.Magnitude > 0.15 then
+            Fly.Yaw = Fly.Yaw - Fly.Pad.X * Dt * 2.5 * (State.FreecamSens or 1)
+            Fly.Pitch = math.clamp(Fly.Pitch + Fly.Pad.Y * Dt * 2.5 * (State.FreecamSens or 1), -MaxPitch, MaxPitch)
+        end
+
+        local Rot = CFrame.fromOrientation(Fly.Pitch, Fly.Yaw, 0)
+        local World = Rot:VectorToWorldSpace(Vector3.new(Local.X, 0, Local.Z)) + Vector3.new(0, Up, 0)
+        if World.Magnitude > 1 then World = World.Unit end
+        Fly.Pos = Fly.Pos + World * (State.FreecamSpeed or 50) * Dt
+        local CF = CFrame.new(Fly.Pos) * Rot
+        Cam.CFrame = CF
+        Cam.Focus = CF
+    end
+
+    local function Disable(Silent)
+        if not Fly.Active then return end
+        Fly.Active = false
+        State.Freecam = false
+        pcall(Functions.SetFreecamESPOff, false)
+        pcall(function() RunService:UnbindFromRenderStep(StepName) end)
+        for _, C in pairs(Fly.Conns) do pcall(function() C:Disconnect() end) end
+        table.clear(Fly.Conns)
+        table.clear(Fly.Touches)
+        Fly.RMB = false
+        Fly.Pad = Vector3.zero
+        if Fly.MouseSet then
+            Fly.MouseSet = false
+            pcall(function() UserInputService.MouseBehavior = Fly.PrevMouse or Enum.MouseBehavior.Default end)
+        end
+        pcall(function() ContextActionService:UnbindAction("DoorsFreecamSink") end)
+        if Globals.SetMoveGate then Globals.SetMoveGate(false) end
+
+        local Saved = Fly.Saved or {}
+        pcall(function() ProximityPromptService.Enabled = Saved.Prompts ~= false end)
+
+        Fly.Pinned = false
+        local Hum, Root = Fly.Hum, Fly.Root
+
+        local Cam = Workspace.CurrentCamera
+        if Cam then
+            if Root and Root.Parent then Cam.CFrame = Root.CFrame * CFrame.new(0, 1.5, 0) end
+            Cam.CameraType = Enum.CameraType.Custom
+            if Hum and Hum.Parent then Cam.CameraSubject = Hum end
+        end
+
+        Fly.Char, Fly.Hum, Fly.Root, Fly.Frozen, Fly.Saved = nil, nil, nil, nil, nil
+        pcall(RefreshWidget, "Freecam")
+        if not Silent then  end
+    end
+
+    local function Enable()
+        if Fly.Active then return true end
+        local Cam = Workspace.CurrentCamera
+        if not (Cam and Character and Humanoid and RootPart and Character.Parent and Humanoid.Health > 0) then return false end
+
+        Fly.Active = true
+        State.Freecam = true
+        pcall(Functions.SetFreecamESPOff, true)
+        Fly.Char, Fly.Hum, Fly.Root = Character, Humanoid, RootPart
+        Fly.Saved = {
+            Anchored = RootPart.Anchored,
+            AutoRotate = Humanoid.AutoRotate,
+            JumpPower = Humanoid.JumpPower,
+            JumpHeight = Humanoid.JumpHeight,
+            Prompts = ProximityPromptService.Enabled,
+        }
+        Fly.Frozen = RootPart.CFrame
+        Fly.Pinned = false
+        local Rx, Ry = Cam.CFrame:ToOrientation()
+        Fly.Pitch = math.clamp(Rx, -MaxPitch, MaxPitch)
+        Fly.Yaw = Ry
+        Fly.Pos = Cam.CFrame.Position
+        Fly.Pad = Vector3.zero
+        Fly.RMB = false
+        table.clear(Fly.Touches)
+
+        Cam.CameraType = Enum.CameraType.Scriptable
+        pcall(function() ProximityPromptService.Enabled = false end)
+
+        if Globals.SetMoveGate then Globals.SetMoveGate(true) end
+        if not Globals.MoveHooked then
+            pcall(function()
+                ContextActionService:BindActionAtPriority("DoorsFreecamSink", function()
+                    return Enum.ContextActionResult.Sink
+                end, false, Enum.ContextActionPriority.High.Value + 100,
+                    Enum.KeyCode.W, Enum.KeyCode.A, Enum.KeyCode.S, Enum.KeyCode.D,
+                    Enum.KeyCode.Space, Enum.KeyCode.Up, Enum.KeyCode.Down,
+                    Enum.KeyCode.Left, Enum.KeyCode.Right)
+            end)
+        end
+
+        Fly.Conns.Began = UserInputService.InputBegan:Connect(function(I, Gp)
+            if Gp then return end
+            if I.UserInputType == Enum.UserInputType.Touch then
+                local CamNow = Workspace.CurrentCamera
+                local View = CamNow and CamNow.ViewportSize or Vector2.new(800, 600)
+                if I.Position.X >= View.X * 0.5 then
+                    Fly.Touches[I] = true
+                end
+            elseif I.UserInputType == Enum.UserInputType.MouseButton2 then
+                Fly.RMB = true
+                if not Fly.MouseSet then
+                    Fly.MouseSet = true
+                    Fly.PrevMouse = UserInputService.MouseBehavior
+                end
+                UserInputService.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
+            end
+        end)
+        Fly.Conns.Ended = UserInputService.InputEnded:Connect(function(I)
+            Fly.Touches[I] = nil
+            if I.UserInputType == Enum.UserInputType.MouseButton2 and Fly.RMB then
+                Fly.RMB = false
+                if Fly.MouseSet then
+                    Fly.MouseSet = false
+                    UserInputService.MouseBehavior = Fly.PrevMouse or Enum.MouseBehavior.Default
+                end
+            end
+        end)
+        Fly.Conns.Changed = UserInputService.InputChanged:Connect(function(I)
+            local T = I.UserInputType
+            if T == Enum.UserInputType.Touch then
+                if Fly.Touches[I] then Rotate(I.Delta.X, I.Delta.Y, 0.009) end
+            elseif T == Enum.UserInputType.MouseMovement then
+                if Fly.RMB or UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
+                    Rotate(I.Delta.X, I.Delta.Y, 0.006)
+                end
+            elseif T == Enum.UserInputType.Gamepad1 and I.KeyCode == Enum.KeyCode.Thumbstick2 then
+                Fly.Pad = I.Position
+            end
+        end)
+        Fly.Conns.Died = Humanoid.Died:Connect(function() Disable(true) end)
+        Fly.Conns.Removing = LocalPlayer.CharacterRemoving:Connect(function() Disable(true) end)
+
+        pcall(function() RunService:UnbindFromRenderStep(StepName) end)
+        RunService:BindToRenderStep(StepName, Enum.RenderPriority.Last.Value, Step)
+        return true
+    end
+
+    function Functions.SetFreecam(On, Silent)
+        if On then
+            if Fly.Active then return true end
+            if Enable() then
+                pcall(RefreshWidget, "Freecam")
+                if not Silent then  end
+                return true
+            end
+            return false
+        end
+        Disable(Silent)
+        return false
+    end
+end
+
+Tabs.Camera:AddSwitch("Bật FOV", false, function(S)
+    State.FOVEnabled = S
+    local cam = Workspace.CurrentCamera
+    if cam then
+        cam.FieldOfView = S and State.FieldOfView or 70
+    end
+end)
+
+Tabs.Camera:AddSlider("POV", 70, 120, 70, function(v)
+    State.FieldOfView = v
+    if State.FOVEnabled then
+        local cam = Workspace.CurrentCamera
+        if cam then cam.FieldOfView = v end
+    end
+end)
+
+Tabs.Camera:AddSwitch("Không rung camera", false, function(S)
+    State.RemoveCameraShake = S
+    if S then
+        local MG = Functions.GetMainGame()
+        if MG and type(MG) == "table" then
+            pcall(function() MG.csgo = CFrame.new() end)
+        end
+    end
+end)
+
+Tabs.Camera:AddSwitch("Khoá cứng camera", false, function(S)
+    State.RemoveCameraBobbing = S
+    local MG = Functions.GetMainGame()
+    if MG and type(MG) == "table" then
+        pcall(function()
+            if MG.spring then MG.spring.Speed = S and 9e9 or 8 end
+        end)
+    end
+end)
+
+local SecThird = MakeSection(Tabs.Camera, "Góc nhìn thứ ba", false)
+SecThird:AddSwitch("Góc nhìn thứ ba", false, function(S)
+    State.ThirdPerson = S
+    if Functions.RefreshThirdPersonParts then Functions.RefreshThirdPersonParts() end
+    if Functions.RefreshThirdPersonWidget then Functions.RefreshThirdPersonWidget() end
+end)
+
+SecThird:AddSlider("X", -10, 10, 1.5, function(v) State.ThirdPersonX = v end, 1)
+SecThird:AddSlider("Y", -10, 10, 1, function(v) State.ThirdPersonY = v end, 1)
+SecThird:AddSlider("Z", -10, 10, 5, function(v) State.ThirdPersonZ = v end, 1)
+
+SecThird:AddSwitch("Chống camera xuyên tường", false, function(S)
+    State.ThirdPersonWallCheck = S
+end)
+
+Tabs.Camera:AddSwitch("Night Vision", false, function(S)
+    State.Ambient = S
+    local CR = CurrentRooms:FindFirstChild(tostring(LocalPlayer:GetAttribute("CurrentRoom")))
+    if CR then
+        local OldAmbient = CR:GetAttribute("Ambient") or Color3.fromRGB(0,0,0)
+        TweenService:Create(Lighting, TweenInfo.new(0.2, Enum.EasingStyle.Exponential), {
+            Ambient = S and State.AmbientColor or OldAmbient
+        }):Play()
+    end
+end)
+
+Tabs.Camera:AddSlider("Độ sáng Night Vision", 0, 100, 35, function(V)
+    State.NightVisionLevel = V
+
+    local T = V / 100
+    State.AmbientColor = Color3.fromRGB(0, 0, 0):Lerp(Color3.fromRGB(150, 155, 175), T)
+end)
+
+Tabs.Camera:AddSwitch("Xoá sương mù", false, function(S)
+    State.RemoveFog = S
+    Lighting.FogEnd = S and 10000000 or OldFog
+    for _, Object in FogInstances do Object.Density = S and 0 or (Object:GetAttribute("Density_Old") or 0) end
+end)
+
+do
+    local Section = MakeSection(Tabs.Camera, "Tối ưu đồ hoạ", false)
+    local PresetNames = { "Nhẹ", "Mượt", "Siêu mượt", "Ultra Lag Reduction" }
+    local PostFx = { BloomEffect = "Bloom", SunRaysEffect = "SunRays", DepthOfFieldEffect = "DoF", BlurEffect = "Blur" }
+    local SkipMaterials = { [Enum.Material.Neon] = true, [Enum.Material.Glass] = true, [Enum.Material.ForceField] = true }
+    local Presets = {
+        ["Nhẹ"] = {
+            Quality = 5, ParticleScale = 0.4, SimpleFx = true,
+            PostFx = { Bloom = true, SunRays = true },
+        },
+        ["Mượt"] = {
+            Quality = 3, ParticlesOff = true, SimpleFx = true, Trails = true, NoShadows = true, EnvScale = true,
+            PostFx = { Bloom = true, SunRays = true, DoF = true, Blur = true },
+        },
+        ["Siêu mượt"] = {
+            Quality = 1, ParticlesOff = true, SimpleFx = true, Trails = true, NoShadows = true, EnvScale = true,
+            Materials = true, Water = true,
+            PostFx = { Bloom = true, SunRays = true, DoF = true, Blur = true },
+        },
+        ["Ultra Lag Reduction"] = {
+            Quality = 1, ParticlesOff = true, SimpleFx = true, Trails = true, NoShadows = true, EnvScale = true,
+            Materials = true, Water = true, Decals = true, Beams = true, Atmosphere = true, DetailLevel = true,
+            PostFx = { Bloom = true, SunRays = true, DoF = true, Blur = true },
+        },
+    }
+
+    local Gfx = { On = false, Preset = "Nhẹ", Gen = 0, OrigQuality = nil, OrigDetail = nil }
+    local Orig = setmetatable({}, { __mode = "k" })
+    local Done = setmetatable({}, { __mode = "k" })
+
+    local function Set(Inst, Prop, Value)
+        local Ok, Cur = pcall(function() return Inst[Prop] end)
+        if not Ok or Cur == Value then return end
+        local Rec = Orig[Inst]
+        if not Rec then Rec = {}; Orig[Inst] = Rec end
+        if not Rec[Prop] then Rec[Prop] = { Old = Cur } end
+        Rec[Prop].New = Value
+        pcall(function() Inst[Prop] = Value end)
+    end
+
+    local function ApplyInstance(I, C)
+        if Done[I] == C then return end
+        Done[I] = C
+        if I:IsA("ParticleEmitter") then
+            if C.ParticlesOff then Set(I, "Enabled", false)
+            elseif C.ParticleScale then Set(I, "Rate", I.Rate * C.ParticleScale) end
+        elseif C.SimpleFx and (I:IsA("Fire") or I:IsA("Smoke") or I:IsA("Sparkles")) then
+            Set(I, "Enabled", false)
+        elseif I:IsA("Trail") then
+            if C.Trails then Set(I, "Enabled", false) end
+        elseif I:IsA("Beam") then
+            if C.Beams then Set(I, "Enabled", false) end
+        elseif I:IsA("Decal") or I:IsA("Texture") then
+            if C.Decals and not (Character and I:IsDescendantOf(Character)) then Set(I, "Transparency", 1) end
+        elseif I:IsA("Atmosphere") then
+            if C.Atmosphere then
+                Set(I, "Density", 0)
+                Set(I, "Haze", 0)
+                Set(I, "Glare", 0)
+            end
+        elseif I:IsA("PostEffect") then
+            local Key = PostFx[I.ClassName]
+            if Key and C.PostFx[Key] then Set(I, "Enabled", false) end
+        elseif I:IsA("Light") then
+            if C.NoShadows then Set(I, "Shadows", false) end
+        elseif I:IsA("BasePart") and not I:IsA("Terrain") then
+            if C.NoShadows then Set(I, "CastShadow", false) end
+            if C.Materials and not (Character and I:IsDescendantOf(Character)) then
+                if not SkipMaterials[I.Material] then Set(I, "Material", Enum.Material.SmoothPlastic) end
+                if I.Reflectance ~= 0 then Set(I, "Reflectance", 0) end
+                if I:IsA("MeshPart") then Set(I, "RenderFidelity", Enum.RenderFidelity.Performance) end
+            end
+        end
+    end
+
+    local function ApplyEnvironment(C)
+        if C.NoShadows then Set(Lighting, "GlobalShadows", false) end
+        if C.EnvScale then
+            Set(Lighting, "EnvironmentDiffuseScale", 0)
+            Set(Lighting, "EnvironmentSpecularScale", 0)
+        end
+        if C.Water then
+            local Terrain = Workspace:FindFirstChildOfClass("Terrain")
+            if Terrain then
+                Set(Terrain, "WaterWaveSize", 0)
+                Set(Terrain, "WaterWaveSpeed", 0)
+                Set(Terrain, "WaterReflectance", 0)
+            end
+        end
+        pcall(function()
+            local Rendering = settings().Rendering
+            if not Gfx.OrigQuality then Gfx.OrigQuality = Rendering.QualityLevel end
+            local Target = C.Quality
+            if Gfx.OrigQuality.Value > 0 then Target = math.min(Gfx.OrigQuality.Value, Target) end
+            Rendering.QualityLevel = Enum.QualityLevel:FromValue(Target)
+        end)
+        if C.DetailLevel then
+            pcall(function()
+                local Rendering = settings().Rendering
+                if not Gfx.OrigDetail then Gfx.OrigDetail = Rendering.MeshPartDetailLevel end
+                Rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level04
+            end)
+        end
+    end
+
+    local function Revert()
+        Gfx.Gen += 1
+        for Inst, Rec in pairs(Orig) do
+            for Prop, V in pairs(Rec) do
+                pcall(function() if Inst[Prop] == V.New then Inst[Prop] = V.Old end end)
+            end
+        end
+        table.clear(Orig)
+        table.clear(Done)
+        if Gfx.OrigQuality then
+            pcall(function() settings().Rendering.QualityLevel = Gfx.OrigQuality end)
+            Gfx.OrigQuality = nil
+        end
+        if Gfx.OrigDetail then
+            pcall(function() settings().Rendering.MeshPartDetailLevel = Gfx.OrigDetail end)
+            Gfx.OrigDetail = nil
+        end
+    end
+
+    local function ApplyAll()
+        Gfx.Gen += 1
+        local My, C = Gfx.Gen, Presets[Gfx.Preset]
+        ApplyEnvironment(C)
+        task.spawn(function()
+            local N = 0
+            for _, Root in { Lighting, Workspace } do
+                for _, I in Root:GetDescendants() do
+                    if My ~= Gfx.Gen then return end
+                    ApplyInstance(I, C)
+                    N += 1
+                    if N % 400 == 0 then task.wait() end
+                end
+            end
+        end)
+    end
+
+    local function Connect()
+        if Connections.GfxWorkspace then return end
+        local function OnAdded(I) ApplyInstance(I, Presets[Gfx.Preset]) end
+        Connections.GfxWorkspace = Workspace.DescendantAdded:Connect(OnAdded)
+        Connections.GfxLighting = Lighting.DescendantAdded:Connect(OnAdded)
+    end
+
+    local function Disconnect()
+        for _, Key in { "GfxWorkspace", "GfxLighting" } do
+            if Connections[Key] then Connections[Key]:Disconnect(); Connections[Key] = nil end
+        end
+    end
+
+    local function Refresh()
+        if Gfx.On then Connect(); Revert(); ApplyAll() else Disconnect(); Revert() end
+    end
+
+    local function SnapshotHub()
+        local Set_ = {}
+        for _, G in ipairs(HubGuis) do
+            if G.Parent then for _, D in ipairs(G:GetDescendants()) do Set_[D] = true end end
+        end
+        return Set_
+    end
+    Section:AddSwitch("Tối ưu đồ hoạ", false, function(S)
+        Gfx.On = S
+        Refresh()
+        Functions.SetGfxDropdownVisible(S)
+    end)
+    local Mark = SnapshotHub()
+    local Dropdown = Section:AddDropdown("Mức đồ hoạ", PresetNames, function(V)
+        if not Presets[V] or V == Gfx.Preset then return end
+        Gfx.Preset = V
+        if Gfx.On then Refresh() end
+    end)
+    local Roots = {}
+    for _, G in ipairs(HubGuis) do
+        for _, D in ipairs(G:GetDescendants()) do
+            if not Mark[D] and D:IsA("GuiObject") and not (D.Parent and not Mark[D.Parent] and D.Parent:IsA("GuiObject")) then
+                table.insert(Roots, D)
+            end
+        end
+    end
+    function Functions.SetGfxDropdownVisible(Show)
+        for _, R in ipairs(Roots) do pcall(function() R.Visible = Show end) end
+    end
+    for _, R in ipairs(Roots) do
+        pcall(function()
+            R:GetPropertyChangedSignal("Visible"):Connect(function()
+                if not Gfx.On and R.Visible then R.Visible = false end
+            end)
+        end)
+    end
+    Functions.SetGfxDropdownVisible(false)
+
+    function Functions.UnloadGraphics()
+        Gfx.On = false
+        Disconnect()
+        Revert()
+    end
+end
+
+do
+    local SecFly = MakeSection(Tabs.Camera, "Freecam", false)
+    SecFly:AddButton("Bật/tắt Freecam", "Bấm", function()
+        Functions.SetFreecam(not State.Freecam)
+    end)
+    SecFly:AddSlider("Tốc độ bay", 5, 300, 50, function(v)
+        State.FreecamSpeed = v
+    end)
+    SecFly:AddSlider("Độ nhạy xoay", 0.2, 5, 1, function(v)
+        State.FreecamSens = v
+    end, 1)
+end
+
+local PromptLastFire = setmetatable({}, { __mode = "k" })
+local PromptsToFire = {}; local PromptCooldown = {}; local TriggerDebounce = false; local LastAutoInteractFire = 0
+
+if typeof(fireproximityprompt) == "function" then
+    Functions.FirePrompt = function(P)
+        if not P or not P:IsA("ProximityPrompt") then return end
+        pcall(fireproximityprompt, P)
+    end
+    Functions.ForceFirePrompt = Functions.FirePrompt
+else
+    Functions.FirePrompt = function(P)
+        if not P or not P:IsA("ProximityPrompt") then return end
+        if PromptCooldown[P] or table.find(PromptsToFire, P) or not Camera then return end
+        table.insert(PromptsToFire, P)
+    end
+    Functions.ForceFirePrompt = Functions.FirePrompt
+    task.spawn(function()
+        while task.wait() do
+            local Prompt = table.remove(PromptsToFire, 1); if not Prompt then continue end
+            PromptCooldown[Prompt] = true
+            local OldDist, OldEnable, OldParent = Prompt.MaxActivationDistance, Prompt.Enabled, Prompt.Parent
+            local OldHold, OldLOS = Prompt.HoldDuration, Prompt.RequiresLineOfSight
+            Prompt.MaxActivationDistance = 99999; Prompt.Enabled = true
+            Prompt.HoldDuration = 0; Prompt.RequiresLineOfSight = false
+            local TempPart = Instance.new("Part", Workspace)
+            TempPart.CanCollide = false; TempPart.CanQuery = false; TempPart.CanTouch = false
+            TempPart.Anchored = true; TempPart.Transparency = 1
+            TempPart.Size = Vector3.new(0.001, 0.001, 0.001)
+            TempPart.Position = Camera.CFrame:ToWorldSpace(CFrame.new(0, 0, -0.1)).Position
+            if not Prompt or not OldParent then TempPart:Destroy(); PromptCooldown[Prompt] = nil; continue end
+            pcall(function() Prompt.Parent = TempPart end)
+            local Shown, Fired = false, false
+            local SC = ProximityPromptService.PromptShown:Connect(function(P) if P == Prompt then Shown = true end end)
+            local FC = Prompt.Triggered:Connect(function() Fired = true end)
+            local T1 = 0; while not Shown and T1 < 5 do T1 += 1 task.wait() end
+            local T2 = 0; while not Fired and T2 < 5 do Prompt:InputHoldBegin(); Prompt:InputHoldEnd(); T2 += 1 task.wait() end
+            Prompt.MaxActivationDistance = OldDist; Prompt.Enabled = OldEnable
+            Prompt.HoldDuration = OldHold; Prompt.RequiresLineOfSight = OldLOS
+            pcall(function() Prompt.Parent = OldParent end)
+            task.wait(); PromptCooldown[Prompt] = nil; TempPart:Destroy(); SC:Disconnect(); FC:Disconnect()
+        end
+    end)
+end
+
+local AutoInteractBlacklist = {
+    HidePrompt=true, RiftPrompt=true, StarRiftPrompt=true, InteractPrompt=true, ClimbPrompt=true,
+    DonatePrompt=true, DialoguePrompt=true, RevivePrompt=true, EnterPrompt=true, AnimatePrompt=true,
+    ToolEventPrompt=true, Prompt=true, PropPrompt=true, SeatPrompt=true
+}
+
+local LockPromptNames = { UnlockPrompt=true, SkullPrompt=true, LockPrompt=true, ThingToEnable=true, FusesPrompt=true }
+local KeyItems = { "Key","GeneratorFuse","KeyBackdoor","KeyElectrical","KeyIron","Lockpick","SkeletonKey","Shears","Multitool" }
+local OffhandKeyItems = { "Key","GeneratorFuse","KeyElectrical","KeyIron" }
+local ToolNames = { "Lockpick","Shears","SkeletonKey","Key","GeneratorFuse","KeyElectrical","KeyBackdoor","KeyIron", "Multitool" }
+local AnimateToolNames = { "Lockpick","Shears","SkeletonKey","Key","KeyElectrical","KeyBackdoor","KeyIron", "Multitool" }
+
+local function PackFull(Pack)
+    local D, M = Pack:GetAttribute("Durability"), Pack:GetAttribute("DurabilityMax")
+    return D ~= nil and M ~= nil and D >= M
+end
+
+local function InJeffShopHotel(Prompt)
+    return Prompt:FindFirstAncestor("JeffShop_Hotel") ~= nil
+end
+
+function Functions.TriggerPrompt(Prompt)
+    if not Prompt or not Prompt.Parent then return end
+    if InJeffShopHotel(Prompt) then return end
+    if AutoInteractBlacklist[Prompt.Name] then return end
+
+    local Last = PromptLastFire[Prompt]
+    if Last and tick() - Last < State.InteractCooldown then return end
+    if TriggerDebounce then return end
+    if not Character or not Humanoid then return end
+    local Parent = Prompt.Parent; local ParentName = Parent.Name; local GrandParent = Parent.Parent
+    local ParentItem = Functions.HasItem(ParentName)
+    if ParentItem and ParentItem:GetAttribute("Durability") and ParentItem:GetAttribute("DurabilityMax")
+        and ParentItem:GetAttribute("Durability") >= ParentItem:GetAttribute("DurabilityMax") then return end
+    local IsLockPrompt = LockPromptNames[Prompt.Name] or Parent:GetAttribute("Locked") == true
+        or (GrandParent and GrandParent.Name == "Locker_Small_Locked" and Prompt.Name == "ActivateEventPrompt")
+    if IsLockPrompt then
+        if State.AutoInteractIgnore["Locks"] then return end
+        local HasKey = false
+        for _, K in KeyItems do if Functions.HasItem(K, true) then HasKey = true; break end end
+        for _, K in OffhandKeyItems do if Functions.HasItem(K) then HasKey = true; break end end
+        if not HasKey then return end
+    end
+    if (ParentName == "CuttableVines" or ParentName == "Chest_Vine" or ParentName == "Cellar")
+        and not Functions.HasItem("Shears", true) and not Functions.HasItem("Multitool", true) then return end
+    if ParentName == "SkullLock" and not Functions.HasItem("SkeletonKey", true) then return end
+    if (ParentName == "Lock1" or ParentName == "Lock2")
+        and not Functions.HasItem("Lockpick", true) and not Functions.HasItem("Multitool", true) then return end
+    if Functions.HasItem("Shears", true) and IsLockPrompt
+        and ParentName ~= "CuttableVines" and ParentName ~= "Chest_Vine" and ParentName ~= "Cellar" then return end
+    if ParentName == "GlitchCube" and State.AutoInteractIgnore["Glitch Fragments"] then return end
+    if (ParentName == "KeyObtain" and (Functions.HasItem("Key") or Functions.HasItem("KeyBackdoor")))
+        or (ParentName == "ElectricalKeyObtain" and Functions.HasItem("KeyElectrical")) then return end
+    local Drops = Workspace:FindFirstChild("Drops")
+    if Drops and Prompt:IsDescendantOf(Drops) then return end
+    if ParentName == "TrackLever" then return end
+    if Prompt.Name == "ActivateEventPrompt" and (Prompt.ActionText == "Close"
+        or ParentName == "ElevatorBreaker" or (GrandParent and GrandParent.Name == "IndustrialGate")) then return end
+    if Prompt.Name == "ActivateEventPrompt" and (ParentName == "Padlock" or ParentName == "MinesAnchor") then return end
+    if ParentName == "LeverForGate" and Prompt:GetAttribute("Interactions") then return end
+    if GrandParent and (GrandParent.Name == "DoorFake" or GrandParent.Name == "FakeDoor") then return end
+    if Parent:GetAttribute("JeffShop") and State.AutoInteractIgnore["Jeff Items"] then return end
+    if Prompt:GetAttribute("AutoInteractIgnore") then return end
+    if Prompt.Name == "PushPrompt" and State.AutoInteractIgnore["Minecarts"] then return end
+    if (ParentName == "GoldPile" or ParentName == "StardustPickup") and State.AutoInteractIgnore["Currency"] then return end
+    if ParentName == "Bandage" then
+        local BPack = Functions.HasItem("BandagePack")
+        if Humanoid.Health >= Humanoid.MaxHealth and not BPack then return end
+        if BPack and PackFull(BPack) then return end
+    end
+    if ParentName == "Battery" then
+        local Tool = Character:FindFirstChildOfClass("Tool"); local BPack = Functions.HasItem("BatteryPack")
+        if not Tool and not BPack then return end
+        if Tool and Tool:GetAttribute("LightSource") then
+            if Tool:GetAttribute("Durability") and Tool:GetAttribute("DurabilityMax")
+                and Tool:GetAttribute("Durability") > Tool:GetAttribute("DurabilityMax") then return end
+        elseif not BPack then return end
+        if BPack and PackFull(BPack) then return end
+    end
+    if Prompt.Name == "HerbPrompt" then
+        local MainUI = LocalPlayer.PlayerGui:FindFirstChild("MainUI")
+        if MainUI then
+            local Healthbar = MainUI.MainFrame and MainUI.MainFrame:FindFirstChild("Healthbar")
+            local Effects = Healthbar and Healthbar:FindFirstChild("Effects")
+            if Effects and Effects:FindFirstChild("HerbGreenEffect") and Effects.HerbGreenEffect.Visible then return end
+        end
+    end
+    if (ParentName == "LibraryHintPaper" or ParentName == "PickupItem")
+        and (Functions.HasItem("LibraryHintPaper") or Functions.HasItem("LibraryHintPaperHard")) then return end
+    if ParentName == "AlarmClock" and Functions.HasItem("AlarmClock") then return end
+    if ParentName == "KeyObtainFake" or ParentName == "TithingPlate" then return end
+    PromptLastFire[Prompt] = tick()
+    Functions.FirePrompt(Prompt)
+    TriggerDebounce = true; if Floor == "OldHotel" then task.wait() end; TriggerDebounce = false
+end
+
+Connections.AutoInteract = RunService.Heartbeat:Connect(function()
+    if not State.AutoInteract then return end
+    local Now = tick()
+    local CurrentRoom = tonumber(LocalPlayer:GetAttribute("CurrentRoom"))
+    local Cooldown = State.InteractCooldown
+    for _, Prompt in Objects.Prompts do
+        local Parent = Prompt.Parent
+        if not Parent or AutoInteractBlacklist[Prompt.Name] then continue end
+        local Last = PromptLastFire[Prompt]
+        if Last and Now - Last < Cooldown then continue end
+        local PRoom = Prompt:GetAttribute("ParentRoom")
+        if PRoom and tonumber(PRoom) ~= CurrentRoom then continue end
+        local Pos
+        if Parent:IsA("BasePart") then Pos = Parent.Position
+        elseif Parent:IsA("Model") and Parent.PrimaryPart then Pos = Parent.PrimaryPart.Position
+        else continue end
+        if (Prompt.Enabled or Prompt.Name == "LongPushPrompt" or Prompt.Name == "BigPropPrompt")
+            and LocalPlayer:DistanceFromCharacter(Pos) <= Prompt.MaxActivationDistance
+            and not InJeffShopHotel(Prompt) then
+            task.spawn(Functions.TriggerPrompt, Prompt)
+        end
+    end
+end)
+
+function Functions.HandleCharacter(NewChar)
+    if Connections.MainHandler then Connections.MainHandler:Disconnect() end
+
+    if State.Freecam then Functions.SetFreecam(false, true) end
+
+    Character = NewChar
+    Humanoid = NewChar:WaitForChild("Humanoid", 9e9)
+    if Functions.CaptureJumpBase then Functions.CaptureJumpBase(Humanoid) end
+
+    if Connections.SpeedLock then Connections.SpeedLock:Disconnect() end
+    Globals.WallPassLinger = false
+    Globals.WallPassPrev = false
+    Globals.WallPassY = nil
+    Globals.RealCrouch = false
+    Globals.LastForcedCrouch = 0
+    Connections.SpeedLock = Humanoid:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
+        if State.SpeedBoost and not State.Freecam and Humanoid and Humanoid.WalkSpeed ~= State.SpeedValue then
+            Humanoid.WalkSpeed = State.SpeedValue
+        end
+    end)
+    RootPart = NewChar:FindFirstChild("HumanoidRootPart")
+    CurrentCamera = Workspace.CurrentCamera
+    Camera = Workspace.CurrentCamera
+
+    Main_Game = nil
+    LocalPlayer.PlayerGui:WaitForChild("MainUI", 30)
+
+    task.spawn(function()
+        task.wait(0.8)
+        Functions.ResolveModules()
+        if RemotesFolder then
+            if not FakeEvents.Screech_Real then FakeEvents.Screech_Real = RemotesFolder:FindFirstChild("Screech") end
+            if not FakeEvents.Shade_Real then FakeEvents.Shade_Real = RemotesFolder:FindFirstChild("ShadeResult") end
+            if not FakeEvents.A90_Real then FakeEvents.A90_Real = RemotesFolder:FindFirstChild("A90") end
+            if not FakeEvents.Surge_Real then FakeEvents.Surge_Real = RemotesFolder:FindFirstChild("SurgeRemote") end
+        end
+        if State.NoScreechDamage and FakeEvents.Screech_Real then FakeEvents.Screech.Parent = RemotesFolder; FakeEvents.Screech_Real.Parent = nil end
+        if State.NoHaltDamage and FakeEvents.Shade_Real then FakeEvents.Shade.Parent = RemotesFolder; FakeEvents.Shade_Real.Parent = nil end
+        if State.NoA90Damage and FakeEvents.A90_Real then FakeEvents.A90.Parent = RemotesFolder; FakeEvents.A90_Real.Parent = nil end
+        if State.NoSurgeDamage and FakeEvents.Surge_Real then FakeEvents.Surge.Parent = RemotesFolder; FakeEvents.Surge_Real.Parent = nil end
+        if State.RemoveScreech then
+            if ModuleRefs.Screech then ModuleRefs.Screech.Name = "Screech_Disabled" end
+            if ModuleRefs.GlitchScreech then ModuleRefs.GlitchScreech.Name = "GlitchScreech_Disabled" end
+        end
+        if State.RemoveHalt and ModuleRefs.Shade then ModuleRefs.Shade.Name = "Shade_Disabled" end
+        if State.RemoveA90 and ModuleRefs.A90 then ModuleRefs.A90.Name = "A90_Disabled" end
+        if State.RemoveDread and ModuleRefs.Dread then ModuleRefs.Dread.Name = "Dread_Disabled" end
+        if State.DisableEntityJumpscares and ModuleRefs.SpiderJumpscare then ModuleRefs.SpiderJumpscare.Name = "SpiderJumpscare_Disabled" end
+        local UI = LocalPlayer.PlayerGui:FindFirstChild("MainUI")
+        local MF = UI and UI:FindFirstChild("MainFrame")
+        Globals.SurgeFrame = MF and (MF:FindFirstChild("SurgeVignette") or MF:FindFirstChild("SurgeVignette_Disabled")) or nil
+        if State.RemoveSurge and Globals.SurgeFrame then Globals.SurgeFrame.Name = "SurgeVignette_Disabled" end
+    end)
+
+    Collision = NewChar:WaitForChild("Collision", 9e9)
+    CollisionPart = NewChar:FindFirstChild("CollisionPart") or NewChar:FindFirstChild("Collision")
+    if CollisionClone then CollisionClone:Destroy() end
+    if CollisionPartClone then CollisionPartClone:Destroy() end
+    CollisionClone = Collision:Clone(); CollisionClone.Parent = NewChar; CollisionClone.Name = "CollisionClone"; CollisionClone.Massless = true
+    CollisionPartClone = CollisionPart:Clone(); CollisionPartClone.Parent = NewChar; CollisionPartClone.Name = "CollisionPartClone"; CollisionPartClone.CanCollide = false; CollisionPartClone.Massless = true
+
+    Connections.MainHandler = RunService.RenderStepped:Connect(function(dt)
+        if not Character or not Humanoid or not RootPart or not Collision then return end
+
+        if State.SpeedBoost and not State.Freecam and Humanoid.WalkSpeed ~= State.SpeedValue then Humanoid.WalkSpeed = State.SpeedValue end
+
+        local IsFools = Floor == "Fools" or Floor == "OldHotel"
+        local Drop = 0
+
+        if State.WallPass then
+            Globals.WallPassLinger = false
+        elseif Globals.WallPassPrev then
+            Globals.WallPassLinger = true
+        elseif Globals.WallPassLinger and Humanoid.MoveDirection.Magnitude > 0 then
+            Globals.WallPassLinger = false
+        end
+        Globals.WallPassPrev = State.WallPass and true or false
+        local NoCol = State.WallPass or Globals.WallPassLinger == true
+
+        if IsFools then
+            local SpoofOffset = 0
+            Globals.SpoofOffset = SpoofOffset
+            Collision.Position = RootPart.Position + Vector3.new(0, SpoofOffset, 0)
+            Collision.CanCollide = false
+            if Floor == "Fools" and Collision:FindFirstChild("CollisionCrouch") then
+                Collision.CollisionCrouch.CanCollide = false
+                if CollisionClone and CollisionClone:FindFirstChild("CollisionCrouch") then CollisionClone.CollisionCrouch.CanCollide = false end
+            end
+            RootPart.CanCollide = not NoCol
+        else
+            Collision.CanCollide = false
+            local CC = Collision:FindFirstChild("CollisionCrouch")
+            if CC then CC.CanCollide = false end
+            if CollisionClone and CollisionClone:FindFirstChild("CollisionCrouch") then
+                local IsCrouch = Functions.IsCrouching()
+                CollisionClone.CanCollide = not (NoCol or IsCrouch)
+                CollisionClone.CollisionCrouch.CanCollide = not (NoCol or not IsCrouch)
+            else
+                RootPart.CanCollide = not NoCol
+            end
+        end
+
+        if CollisionClone then
+            CollisionClone.CollisionGroup = Collision.CollisionGroup
+            local SrcCrouch = Collision:FindFirstChild("CollisionCrouch")
+            local CloneCrouch = CollisionClone:FindFirstChild("CollisionCrouch")
+            if SrcCrouch and CloneCrouch then CloneCrouch.CollisionGroup = SrcCrouch.CollisionGroup end
+        end
+
+        if State.WallPass then
+            for _, Part in Character:GetChildren() do
+                if Part:IsA("BasePart") and Part.CanCollide then Part.CanCollide = false end
+            end
+        end
+
+        if not Globals.WallPassBody then
+            Globals.WallPassBody = Instance.new("BodyVelocity")
+            Globals.WallPassBody.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+        end
+        local WPCam = Workspace.CurrentCamera
+        local WPActive = State.WallPass or Globals.WallPassLinger == true
+        if WPActive and WPCam then
+            if not Globals.WallPassY then
+                Globals.WallPassY = RootPart.Position.Y
+                Globals.WallPassPrevDrop = Drop
+            end
+
+            Globals.WallPassY = Globals.WallPassY - (Drop - Globals.WallPassPrevDrop)
+            Globals.WallPassPrevDrop = Drop
+            local Dir = Vector3.zero
+            if State.WallPass then
+                local Look = WPCam.CFrame.LookVector
+                local FlyCam = Globals.Fly
+                if FlyCam and FlyCam.Active then Look = CFrame.fromOrientation(FlyCam.Pitch, FlyCam.Yaw, 0).LookVector end
+                local Flat = Vector3.new(Look.X, 0, Look.Z)
+                if Flat.Magnitude > 0.01 then Dir = Flat.Unit * State.WallPassSpeed end
+            end
+            Globals.WallPassBody.MaxForce = State.WallPass and Vector3.new(9e9, 9e9, 9e9) or Vector3.new(0, 9e9, 0)
+            Globals.WallPassBody.Velocity = Vector3.new(Dir.X, 0, Dir.Z)
+            Globals.WallPassBody.Parent = RootPart
+            local DY = Globals.WallPassY - RootPart.Position.Y
+            if math.abs(DY) > 0.05 then RootPart.CFrame = RootPart.CFrame + Vector3.new(0, DY, 0) end
+        else
+            Globals.WallPassBody.Parent = nil
+            Globals.WallPassY = nil
+        end
+
+        if State.RemoveFog then Lighting.FogEnd = 1e7 end
+        if State.JumpPowerCustom then Functions.ApplyJumpPower() end
+
+        local MG = Main_Game or Functions.GetMainGame()
+if MG and type(MG) == "table" then
+    if State.RemoveCameraShake then
+        pcall(function() MG.csgo = CFrame.new() end)
+    end
+    if State.RemoveCameraBobbing then
+        pcall(function() if MG.spring then MG.spring.Speed = 9e9 end end)
+    end
+end
+end)
+
+    if Connections.AutoReviveHandler then Connections.AutoReviveHandler:Disconnect() end
+    Connections.AutoReviveHandler = LocalPlayer:GetAttributeChangedSignal("Alive"):Connect(function()
+        if LocalPlayer:GetAttribute("Alive") == false and State.AutoRevive and (Floor == "Fools" or Floor == "OldHotel") then
+            while LocalPlayer:GetAttribute("Alive") ~= true and State.AutoRevive do
+                local R = RemotesFolder:FindFirstChild("Revive")
+                if R then R:FireServer() end
+                task.wait(0.5)
+            end
+        end
+    end)
+
+    if CanJumpConn then CanJumpConn:Disconnect() end
+    if OldJump == nil then OldJump = NewChar:GetAttribute("CanJump") end
+    Character:SetAttribute("CanJump", State.EnableCharacterJump and true or OldJump)
+
+
+    CanJumpConn = NewChar:GetAttributeChangedSignal("CanJump"):Connect(function()
+        if State.EnableCharacterJump and NewChar:GetAttribute("CanJump") ~= true then NewChar:SetAttribute("CanJump", true) end
+    end)
+
+    if Connections.NoDamageHook then Connections.NoDamageHook:Disconnect() end
+    local Thresholds = { Screech = 5, Halt = 10, A90 = 5, Surge = 5 }
+    local LastHealth = Humanoid.Health
+    Connections.NoDamageHook = Humanoid.HealthChanged:Connect(function(NewHealth)
+        if NewHealth >= LastHealth then LastHealth = NewHealth; return end
+        local Delta = LastHealth - NewHealth; LastHealth = NewHealth
+        local function Heal(Flag, Key)
+            if Flag and Delta <= Thresholds[Key] and Humanoid.Health + Delta <= Humanoid.MaxHealth then
+                Humanoid.Health = Humanoid.Health + Delta
+            end
+        end
+        Heal(State.NoScreechDamage, "Screech")
+        Heal(State.NoHaltDamage, "Halt")
+        Heal(State.NoA90Damage, "A90")
+        Heal(State.NoSurgeDamage, "Surge")
+    end)
+end
+
+do
+    local Ok, Err = pcall(Modules.ObjectHandler.Init, {
+        State = State, Functions = Functions, Objects = Objects, Connections = Connections, ObjConns = ObjConns,
+        Globals = Globals, ESP = ESP, FakePrompts = FakePrompts, Reg = Reg, RandStr = _RandStr,
+        Entities = Entities, ItemNames = ItemNames, LockPromptNames = LockPromptNames,
+        CurrentRooms = CurrentRooms, RemotesFolder = RemotesFolder, LocalPlayer = LocalPlayer,
+        Workspace = Workspace, RunService = RunService,
+        GetFloor = function() return Floor end,
+        GetRootPart = function() return RootPart end,
+    })
+    if not Ok then
+        for _, C in pairs(Connections) do
+            pcall(function()
+                if typeof(C) == "RBXScriptConnection" then C:Disconnect() elseif type(C) == "thread" then task.cancel(C) end
+            end)
+        end
+        for _, G in ipairs(HubGuis) do pcall(function() G:Destroy() end) end
+        pcall(function() ScreenGui:Destroy() end)
+        return
+    end
+end
+
+do
+    local function GetRefs()
+        return Character, Humanoid, RootPart, Collision, CollisionPart, CollisionClone, CollisionPartClone
+    end
+    local ModuleCtx = {
+        State = State, Functions = Functions, Objects = Objects, Connections = Connections, Globals = Globals,
+        Workspace = Workspace, RunService = RunService, LocalPlayer = LocalPlayer, RemotesFolder = RemotesFolder,
+        GetFloor = function() return Floor end,
+        GetRefs = GetRefs,
+        GetMainGame = function() return Functions.GetMainGame() end,
+    }
+    for _, Name in ipairs({ "MinecartAutoDrive", "AutoDamseek" }) do
+        local Ok, Err = pcall(Modules[Name].Init, ModuleCtx)
+        if not Ok then
+            for _, C in pairs(Connections) do
+                pcall(function()
+                    if typeof(C) == "RBXScriptConnection" then C:Disconnect() elseif type(C) == "thread" then task.cancel(C) end
+                end)
+            end
+            for _, G in ipairs(HubGuis) do pcall(function() G:Destroy() end) end
+            pcall(function() ScreenGui:Destroy() end)
+            return
+        end
+    end
+end
+
+local QueueHead = 1
+
+local function QueueObject(Object)
+    if not AllowedNames[Object.Name] and Object.ClassName ~= "ProximityPrompt"
+        and not ItemNames[Object.Name] and not Entities[Object.Name]
+        and not Functions.IsChestVine(Object.Name) then return end
+    if Object.Name == "Door" then table.insert(ObjectQueue, QueueHead, Object) else table.insert(ObjectQueue, Object) end
+end
+
+Connections.QueueHandler = RunService.RenderStepped:Connect(function()
+    local T0 = os.clock()
+    while QueueHead <= #ObjectQueue and os.clock() - T0 < 0.004 do
+        local Obj = ObjectQueue[QueueHead]
+        ObjectQueue[QueueHead] = false
+        QueueHead += 1
+        if Obj then task.spawn(pcall, Functions.HandleObject, Obj) end
+    end
+    if QueueHead > #ObjectQueue then table.clear(ObjectQueue); QueueHead = 1 end
+end)
+
+for _, Obj in Workspace:GetDescendants() do QueueObject(Obj) end
+Connections.InstanceAdded = Workspace.DescendantAdded:Connect(QueueObject)
+
+Connections.FakePromptHandler = ProximityPromptService.PromptTriggered:Connect(function(Object)
+    if not Object:GetAttribute("FakePrompt") then return end
+
+    local Prompt = Object
+    if not Prompt.Parent then return end
+    local IsLockPrompt = LockPromptNames[Object.Name]
+        or (Object.Parent and Object.Parent:GetAttribute("Locked") == true)
+        or (Object.Parent and Object.Parent.Parent and Object.Parent.Parent.Name == "Locker_Small_Locked" and Object.Name == "ActivateEventPrompt")
+    if IsLockPrompt then
+        if State.AutoInteractIgnore["Locks"] then return end
+        local HasKey = false
+        for _, K in KeyItems do if Functions.HasItem(K, true) then HasKey = true break end end
+        for _, K in OffhandKeyItems do if Functions.HasItem(K) then HasKey = true break end end
+        if not HasKey then return end
+    end
+
+    local PName = Prompt.Parent.Name
+    if (PName == "CuttableVines" or PName == "Chest_Vine" or PName == "Cellar")
+        and not Functions.HasItem("Shears", true) and not Functions.HasItem("Multitool", true) then return end
+    if PName == "SkullLock" and not Functions.HasItem("SkeletonKey", true) then return end
+    if (PName == "Lock1" or PName == "Lock2")
+        and not Functions.HasItem("Lockpick", true) and not Functions.HasItem("Multitool", true) then return end
+    if Functions.HasItem("Shears", true) and IsLockPrompt and PName ~= "CuttableVines" and PName ~= "Chest_Vine" and PName ~= "Cellar" then return end
+
+    local Tool
+    for _, N in ToolNames do Tool = Character:FindFirstChild(N) if Tool then break end end
+
+    if Tool and table.find(AnimateToolNames, Tool.Name) and Globals.UseAnimation and Globals.UseAnimationBreak then
+        Globals.UseAnimation:Stop()
+        Globals.UseAnimationBreak:Stop()
+        Globals.UseAnimationBreak:Play()
+        if Tool.Name == "Shears" then Tool:WaitForChild("Handle"):WaitForChild("sound_prompt"):Play() end
+    end
+
+    local Drops = Workspace:FindFirstChild("Drops")
+    local AnyTool = Character:FindFirstChildOfClass("Tool")
+    local ToolData = AnyTool and ItemNames[AnyTool.Name]
+    if Drops and AnyTool and ToolData and State.InfiniteItems and State.InfiniteItemsList[AnyTool.Name] then
+        Drops.ChildAdded:Once(function(NewTool)
+            local Prompt = NewTool:FindFirstChild("ModulePrompt")
+            local RealPrompt = FakePrompts[Object]
+            Functions.FirePrompt(Prompt)
+            Functions.FirePrompt(RealPrompt)
+        end)
+        Character.ChildAdded:Once(function(NewTool)
+            if NewTool.Name == "Shears" then NewTool:WaitForChild("Handle"):WaitForChild("sound_promptend"):Play() end
+        end)
+        RemotesFolder.DropItem:FireServer(AnyTool)
+    else
+        local RealPrompt = FakePrompts[Object]
+        Functions.FirePrompt(RealPrompt)
+    end
+end)
+
+Connections.EntityHandler = Workspace.ChildAdded:Connect(function(Entity)
+    local Data = Entities[Entity.Name]; if not Data then return end
+    local Tries = 0
+    while not Entity.PrimaryPart and Tries < 50 do
+        for _, C in Entity:GetChildren() do if C:IsA("BasePart") then Entity.PrimaryPart = C end end
+        task.wait(0.1); Tries += 1
+    end
+    if not Entity.PrimaryPart then return end
+    if NotifyEnabled then
+        ESP:AddEntityAlert(Entity, I18N.Tr(Data.Alias))
+    end
+
+end)
+
+task.spawn(function()
+    local RStorage = game:GetService("ReplicatedStorage")
+    local FloorReplicated = RStorage:FindFirstChild("FloorReplicated") or RStorage:WaitForChild("FloorReplicated", 120)
+    if not FloorReplicated then return end
+    local function HandleLate(Object)
+        if Object.Name == "GlitchScreech" then
+            ModuleRefs.GlitchScreech = Object
+            if State.RemoveScreech then Object.Name = "GlitchScreech_Disabled" end
+        end
+        if Object.Name:find("Jumpscare") and Object:IsA("ModuleScript")
+            and not Object.Name:find("Eyestalk") and not Object.Name:find("Groundskeeper")
+            and not Object.Name:find("Monument") then
+            Object:SetAttribute("OriginalName", Object.Name)
+            if State.DisableEntityJumpscares then Object.Name = Object.Name .. "_Disabled" end
+            table.insert(JumpscareModules, Object)
+        end
+    end
+    for _, Obj in FloorReplicated:GetDescendants() do HandleLate(Obj) end
+    Connections.FloorReplicatedHandler = FloorReplicated.DescendantAdded:Connect(HandleLate)
+end)
+
+Connections.RoomsHandler = task.spawn(function()
+    local CR = CurrentRooms or Workspace:WaitForChild("CurrentRooms", 120); if not CR then return end
+    local Conn = CR.ChildAdded:Connect(function(Room)
+        local Raw = Room:GetAttribute("RawName")
+        if not Raw or not string.find(Raw, "Eyestalk") then return end
+        local PreviousNode = nil
+        local function CreateEyestalkNode(WaypointPos)
+            local NN = Instance.new("Part")
+            NN.Size = Vector3.one; NN.Transparency = 1; NN.Parent = Globals.SeekNodesFolder
+            NN.Anchored = true; NN.Position = WaypointPos; NN.CanCollide = false; NN.Name = "EyestalkNode"
+            local PrevNode = PreviousNode or NN; PreviousNode = NN
+            local Beam = Instance.new("Beam")
+            Beam.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, State.ShowEyestalkPathColor), ColorSequenceKeypoint.new(1, State.ShowEyestalkPathColor) })
+            Beam.FaceCamera = true; Beam.Width0 = 0.2; Beam.Width1 = 0.2; Beam.Brightness = 10
+            Beam.LightInfluence = 0; Beam.LightEmission = 0; Beam.Enabled = true
+            local Vis = State.ShowEyestalkPath and 0 or 1
+            Beam.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, Vis), NumberSequenceKeypoint.new(1, Vis) })
+            Beam.Parent = Globals.SeekNodesFolder
+            local A0 = Instance.new("Attachment", NN); local A1 = Instance.new("Attachment", PrevNode)
+            Beam.Attachment0 = A0; Beam.Attachment1 = A1
+            table.insert(Objects.EyestalkHighlights, Beam)
+        end
+        task.spawn(function()
+            local Entrance = Room:WaitForChild("RoomEntrance", 30); local Exit = Room:WaitForChild("RoomExit", 30)
+            if not Entrance or not Exit or not RootPart then return end
+            while not Room:GetAttribute("PathFound") do
+                if not Room.Parent then return end
+                if State.ShowEyestalkPath then
+                    local Ok, EyePath = pcall(function()
+                        local P = game:GetService("PathfindingService"):CreatePath({ AgentCanJump=false, AgentCanClimb=false, WaypointSpacing=2, AgentRadius=1, AgentHeight=1 })
+                        P:ComputeAsync(RootPart.Position, Exit.Position); return P
+                    end)
+                    if Ok and EyePath and EyePath.Status == Enum.PathStatus.Success then
+                        Room:SetAttribute("PathFound", true)
+                        for _, WP in EyePath:GetWaypoints() do CreateEyestalkNode(WP.Position); task.wait() end
+                        break
+                    end
+                end
+                task.wait(0.25)
+            end
+        end)
+    end)
+    ObjConns[Conn] = true
+end)
+
+Connections.BypassHandler = RunService.Heartbeat:Connect(function()
+    if not Character or not RootPart or not Collision then return end
+    local IsEyes = Workspace:FindFirstChild("Eyes") ~= nil
+    local IsLookman = Workspace:FindFirstChild("Lookman") ~= nil
+    local IsBackdoorLookman = Workspace:FindFirstChild("BackdoorLookman") ~= nil
+    local Motor = GetRemote("MotorReplication")
+    if ((State.BypassEyes and IsEyes) or (State.BypassLookman and (IsLookman or IsBackdoorLookman))) and Motor then
+        if Floor == "Fools" or Floor == "OldHotel" then Motor:FireServer(0, 65, 0, false)
+        else Motor:FireServer(-650) end
+    end
+    local CrouchRemote = GetRemote("Crouch")
+    if CrouchRemote and tick() - LastCrouchFire > 0.1 then
+        local Forced = Functions.IsCrouchForced()
+        if Forced then
+            Globals.LastForcedCrouch = tick()
+        elseif tick() - (Globals.LastForcedCrouch or 0) > 0.5 then
+            Globals.RealCrouch = Functions.IsCrouching() == true
+        end
+        local IsCrouch = Forced or Globals.RealCrouch == true
+        pcall(function() CrouchRemote:FireServer(IsCrouch, true) end)
+        LastCrouchFire = tick()
+    end
+end)
+
+task.spawn(function()
+    local PS = LocalPlayer:WaitForChild("PlayerScripts", 30); if not PS then return end
+    local PM = PS:WaitForChild("PlayerModule", 30); if not PM then return end
+    if not Functions.CheckCompatability({"require"}) then return end
+    local Ok, Controls = pcall(function() return require(PM):GetControls() end)
+    if not Ok or not Controls then return end
+    local Original = Controls.GetMoveVector
+    local OriginalMove = Controls.moveFunction
+    Globals.OriginalGetMoveVector = Original
+    Globals.OriginalMoveFunction = OriginalMove
+    Globals.Controls = Controls
+
+    local function Filter(Mode, Vec)
+        for _, F in ipairs(Globals.MoveFilters) do
+            local Done, R = pcall(F.Fn, Mode, Vec)
+            if Done and typeof(R) == "Vector3" then return R end
+        end
+        return Vec
+    end
+
+    local function Hooked(...)
+        return Filter("get", Original(...))
+    end
+    Controls.GetMoveVector = Hooked
+
+    local function Gate(Player, Vec, CamRel, ...)
+        return OriginalMove(Player, Filter("move", Vec), CamRel, ...)
+    end
+
+    Globals.MoveHooked = type(OriginalMove) == "function"
+    if Globals.MoveHooked then Controls.moveFunction = Gate end
+    Globals.SetMoveGate = function(On)
+        if On and type(OriginalMove) == "function" and Controls.moveFunction ~= Gate then Controls.moveFunction = Gate end
+    end
+    Globals.UnhookMove = function()
+        if Controls.GetMoveVector == Hooked then Controls.GetMoveVector = Original end
+        if type(OriginalMove) == "function" and Controls.moveFunction == Gate then Controls.moveFunction = OriginalMove end
+        Globals.MoveHooked = false
+    end
+end)
+
+if Functions.CheckCompatability({"hookmetamethod"}) then
+    task.spawn(function()
+        local ok = pcall(function()
+            local oldHook
+            oldHook = hookmetamethod(game, "__namecall", newcclosure(function(Self, ...)
+                if getnamecallmethod() == "FireServer" then
+                    local Ok, N = pcall(function() return Self.Name end)
+                    if Ok then
+                        if State.AutoHeartbeatMinigame and (N == "ClutchHeartbeat" or N == "HideMonster") then return end
+                        if N == "Crouch" and not (type(checkcaller) == "function" and checkcaller()) then
+                            local Wanted = ...
+                            Globals.RealCrouch = Wanted == true
+                            if Wanted ~= true and Functions.IsCrouchForced() then
+                                return oldHook(Self, true, select(2, ...))
+                            end
+                        end
+                    end
+                end
+                return oldHook(Self, ...)
+            end))
+        end)
+    end)
+end
+
+for _, Object in Lighting:GetChildren() do
+    if Object:IsA("Atmosphere") then
+        if not Object:GetAttribute("Density_Old") then Object:SetAttribute("Density_Old", Object.Density) end
+        table.insert(FogInstances, Object)
+    end
+end
+Connections.FogHandler2 = Lighting.DescendantAdded:Connect(function(Object)
+    if not Object:IsA("Atmosphere") then return end
+    Object:SetAttribute("Density_Old", Object.Density)
+    if State.RemoveFog then Object.Density = 0 end
+    table.insert(FogInstances, Object)
+end)
+
+Connections.FogHandler = Lighting:GetPropertyChangedSignal("FogEnd"):Connect(function()
+    if Lighting.FogEnd ~= 10000000 then OldFog = Lighting.FogEnd end
+    if State.RemoveFog then Lighting.FogEnd = 10000000 end
+end)
+local LastAmbient = Lighting.Ambient
+Connections.AmbientSetup = LocalPlayer:GetAttributeChangedSignal("CurrentRoom"):Connect(function()
+    local CR = CurrentRooms:FindFirstChild(tostring(LocalPlayer:GetAttribute("CurrentRoom")))
+    if CR then local RA = CR:GetAttribute("Ambient"); if RA and type(RA) == "Color3" then LastAmbient = RA end end
+end)
+local AmbientApplied, SavedOutdoor, NVCurrent = false, nil, nil
+Connections.AmbientHandler = RunService.RenderStepped:Connect(function()
+    if State.Ambient then
+        if not AmbientApplied then
+            AmbientApplied = true
+            SavedOutdoor = Lighting.OutdoorAmbient
+            NVCurrent = Lighting.Ambient
+        end
+        NVCurrent = NVCurrent:Lerp(State.AmbientColor, 0.15)
+        Lighting.Ambient = NVCurrent; Lighting.OutdoorAmbient = NVCurrent
+    elseif AmbientApplied then
+
+        AmbientApplied = false
+        Lighting.Ambient = LastAmbient
+        if SavedOutdoor then Lighting.OutdoorAmbient = SavedOutdoor end
+    end
+end)
+
+Connections.Cleaner = RunService.Heartbeat:Connect(function()
+    if tick() - LastClean < 0.5 then return end
+    LastClean = tick()
+    for _, Array in Objects do
+        local I = #Array
+        while I >= 1 do
+            local O = Array[I]
+            if not O or not O:IsDescendantOf(Workspace) then
+                table.remove(Array, I)
+                RoomESP[O] = nil
+            end
+            I -= 1
+        end
+    end
+    local I2 = #DoorReachTargets
+    while I2 >= 1 do
+        local O = DoorReachTargets[I2]
+        if not O or not O:IsDescendantOf(Workspace) then
+            table.remove(DoorReachTargets, I2)
+            DoorReachState.Watched[O] = nil
+        end
+        I2 -= 1
+    end
+end)
+
+local LastPromptFix = tick()
+Connections.PromptFixer = RunService.Heartbeat:Connect(function()
+    if tick() - LastPromptFix <= 0.5 then return end
+    LastPromptFix = tick()
+    for _, Prompt in Objects.Prompts do
+        if Prompt and Prompt.Parent and Prompt:HasTag("DisableWhenEnabledOnClient") then
+            pcall(function() Prompt:RemoveTag("DisableWhenEnabledOnClient") end)
+        end
+    end
+end)
+
+local function SetupPlayerESP(Player)
+    if Player == LocalPlayer then return end
+    if Player.Character and State.PlayerESP then
+        Functions.AddESP({ Object = Player.Character, Text = Player.Name, Color = State.PlayerColor })
+    end
+    local CharConn = Player.CharacterAdded:Connect(function(NewChar)
+        if State.PlayerESP then Functions.AddESP({ Object = NewChar, Text = Player.Name, Color = State.PlayerColor }) end
+    end)
+    ObjConns[CharConn] = true
+end
+for _, P in Services.Players:GetPlayers() do SetupPlayerESP(P) end
+Connections.PlayerAdded = Services.Players.PlayerAdded:Connect(SetupPlayerESP)
+
+if LocalPlayer.Character then task.spawn(function() Functions.HandleCharacter(LocalPlayer.Character) end) end
+Connections.CharacterAdded = LocalPlayer.CharacterAdded:Connect(function(NewChar) task.wait(0.5); Functions.HandleCharacter(NewChar) end)
+
+function Functions.Unload()
+    pcall(Functions.UnloadGraphics)
+    for _, Mod in pairs(Modules) do if type(Mod.Cleanup) == "function" then pcall(Mod.Cleanup) end end
+    pcall(Functions.SetFreecam, false, true)
+    pcall(SwapDamageRemotes, { "Screech", "Shade", "A90", "Surge" }, false)
+    table.clear(DoorReachTargets)
+    for C in pairs(ObjConns) do pcall(function() C:Disconnect() end) end
+    DoorReachEnabled = false
+    for _, C in pairs(Connections) do
+        pcall(function()
+            if typeof(C) == "RBXScriptConnection" then C:Disconnect()
+            elseif type(C) == "thread" then task.cancel(C) end
+        end)
+    end
+    for _, Prompt in Objects.Prompts do
+        pcall(function()
+            if FakePrompts[Prompt] then
+                FakePrompts[Prompt].Parent = Prompt.Parent
+                Prompt:Destroy()
+            end
+            if Prompt.Parent then
+                Prompt.HoldDuration = Prompt:GetAttribute("HoldDuration_Old") or Prompt.HoldDuration
+                Prompt.MaxActivationDistance = Prompt:GetAttribute("MaxActivationDistance_Old") or Prompt.MaxActivationDistance
+            end
+        end)
+    end
+    pcall(function() RunService:UnbindFromRenderStep("DoorsForceFOV") end)
+    pcall(function() RunService:UnbindFromRenderStep("DoorsThirdPerson") end)
+    State.ThirdPerson = false
+    State.WallPass = false
+    pcall(function() Functions.SetCharFly(false) end)
+    pcall(function() if Globals.WallPassBody then Globals.WallPassBody:Destroy() end end)
+    Globals.AutoDamCancel = true
+    pcall(function() ScreenGui:Destroy() end)
+    pcall(function()
+    if Globals.SeekNodesFolder then Globals.SeekNodesFolder:Destroy() end
+    if Globals.RoomsNodesFolder then Globals.RoomsNodesFolder:Destroy() end
+    if Globals.OriginalGetMoveVector and Functions.CheckCompatability({"require"}) then
+        local PS = LocalPlayer:FindFirstChild("PlayerScripts")
+        local PM = PS and PS:FindFirstChild("PlayerModule")
+        if PM then
+            local Ok, Controls = pcall(function() return require(PM):GetControls() end)
+            if Ok and Controls then
+                Controls.GetMoveVector = Globals.OriginalGetMoveVector
+                if Globals.UnhookMove then Globals.UnhookMove() end
+                Globals.MoveHooked = false
+            end
+        end
+    end
+end)
+end
+
+pcall(function() RunService:UnbindFromRenderStep("DoorsForceFOV") end)
+RunService:BindToRenderStep("DoorsForceFOV", Enum.RenderPriority.Camera.Value + 1, function()
+    local cam = Workspace.CurrentCamera
+    if not cam or not State.FOVEnabled then return end
+    local target = State.FieldOfView
+    if math.abs(cam.FieldOfView - target) > 0.01 then
+        cam.FieldOfView = target
+    end
+end)
+
+do
+    local TPParts, TPChar, TPWasOn = {}, nil, false
+    local RayParams = RaycastParams.new()
+    RayParams.FilterType = Enum.RaycastFilterType.Exclude
+
+    function Functions.RefreshThirdPersonParts()
+        table.clear(TPParts)
+        TPChar = Character
+        if not Character then return end
+        for _, O in Character:GetDescendants() do
+            if O:IsA("Accessory") and O:FindFirstChild("Handle") then table.insert(TPParts, O.Handle) end
+        end
+        local Head = Character:FindFirstChild("Head")
+        if Head then table.insert(TPParts, Head) end
+    end
+
+    pcall(function() RunService:UnbindFromRenderStep("DoorsThirdPerson") end)
+    RunService:BindToRenderStep("DoorsThirdPerson", Enum.RenderPriority.Camera.Value + 2, function()
+        local Cam = Workspace.CurrentCamera
+        if not Cam or not Character then return end
+        if TPChar ~= Character then Functions.RefreshThirdPersonParts() end
+
+        if State.ThirdPerson then
+            local Offset = CFrame.new(State.ThirdPersonX, State.ThirdPersonY, State.ThirdPersonZ)
+            local Moved = false
+            if State.ThirdPersonWallCheck then
+                RayParams.FilterDescendantsInstances = { Character }
+                local Dir = (Cam.CFrame * Offset).Position - Cam.CFrame.Position
+                if Dir.Magnitude > 0.01 then
+                    local Hit = Workspace:Spherecast(Cam.CFrame.Position, 0.2, Dir, RayParams)
+                    if Hit and Hit.Instance.CanCollide then
+                        local NewPos = Cam.CFrame.Position + Dir.Unit * Hit.Distance
+                        Cam.CFrame = CFrame.new(NewPos, NewPos + Cam.CFrame.LookVector)
+                        Moved = true
+                    end
+                end
+            end
+            if not Moved then Cam.CFrame = Cam.CFrame * Offset end
+            TPWasOn = true
+            for _, P in TPParts do
+                if P.Parent then P.Transparency = 0; P.LocalTransparencyModifier = 0 end
+            end
+        elseif TPWasOn then
+            TPWasOn = false
+            for _, P in TPParts do
+                if P.Parent then P.Transparency = 1; P.LocalTransparencyModifier = 1 end
+            end
+        end
+    end)
+end
+
+local LoadTime = math.floor((tick() - LoadStart) * 1000) / 1000
+task.spawn(function()
+    task.wait(1)
+    Globals.MuteNotify = false
+    Functions.Notify("✅ CourierCat Hub đã load", ("Thời gian: %ss"):format(LoadTime), "success")
+end)
+task.spawn(function()
+    local Team = {
+        { "@courier cat", "Người làm script" },
+        { "@cgcommandx", "Hỗ trợ" },
+        { "@T4T", "Hỗ trợ" },
+    }
+    task.wait(1.5)
+    for _, M in ipairs(Team) do
+        while Globals.MuteNotify do task.wait(0.2) end
+        Functions.Notify(M[1], M[2], "info")
+        task.wait(1)
+    end
+end)
+return ESP

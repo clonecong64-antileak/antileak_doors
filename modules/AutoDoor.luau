@@ -6,7 +6,7 @@ local DoorWait = 1
 local HoverHeight = 3
 local EmptyList = {}
 
-local Module = { ApiVersion = 1 }
+local Module = { ApiVersion = 2 }
 
 local S = { On = false, Room = nil, RoomNum = nil, AttrSeen = nil, Flying = false, Character = nil, Humanoid = nil }
 local Conditions = {}
@@ -17,18 +17,33 @@ local OtherSaved = {}
 local CoreParts = { HumanoidRootPart = true, Head = true, Torso = true, UpperTorso = true, LowerTorso = true }
 local Players = game:GetService("Players")
 
-local AvoidRadius = 1.1
+-- Né vật cản (dùng khi không có node hoặc đã tới node cuối)
+local AvoidRadius = 0.9        -- giảm từ 1.1 để lọt lối hẹp
 local AvoidLook = 8
 local AvoidStep = 6
 local AvoidAngles = { 30, 60, 90, 120 }
 local AvoidClearTime = 0.2
 local AvoidSwitchTime = 1
-local AvoidNotifyTime = 3
+local AvoidSqueezeTime = 0.6   -- bị chặn kín mọi hướng quá lâu -> chui xuyên
+
+-- Bám node (PathfindNodes)
+local NodeLift = 3             -- nâng RootPart cách node bao nhiêu stud (chỉnh nếu bị chìm/lơ lửng)
+local NodeReach = 3            -- tới gần node trong khoảng này thì coi là đã qua
+local NodeLookAhead = 5        -- thử đi tắt tới tối đa N node phía trước nếu nhìn thẳng thấy được
+local NodeRadius = 0.7         -- bán kính spherecast khi kiểm tra đi tắt giữa các node
+local NodeFar = 40             -- cách node đang bám quá xa thì tìm lại node gần nhất
+
+-- Phát hiện kẹt + chế độ chui xuyên (tắt va chạm cả phần lõi của nhân vật)
+local StuckTime = 0.7          -- đứng yên quá lâu (giây) khi đang cần di chuyển -> kẹt
+local StuckDist = 0.8          -- di chuyển ít hơn mức này trong StuckTime thì tính là kẹt
+local SqueezeHold = 1.5        -- giữ chế độ chui tối thiểu bao lâu
 
 local CastParams = RaycastParams.new()
 CastParams.FilterType = Enum.RaycastFilterType.Exclude
 CastParams.RespectCanCollide = true
 CastParams.IgnoreWater = true
+
+local FilterStamp, FilterChar = -1, nil
 
 local function RestoreCollisions()
     for Part, Original in Noclip do
@@ -50,6 +65,8 @@ local function FlatDist(A, B)
 end
 
 local function StopFly()
+    S.Squeeze = false
+    S.StuckPos = nil
     if not S.Flying then return end
     S.Flying = false
     RestoreCollisions()
@@ -81,6 +98,13 @@ local function ResetRoomState()
     S.ClearSince = nil
     S.PausedSince = nil
     S.SwitchAt = 0
+    S.NodeIdx = nil
+    S.NodeObj = nil
+    S.ObjSeen = nil
+    S.Squeeze = false
+    S.SqueezeAt = 0
+    S.StuckPos = nil
+    S.StuckAt = 0
 end
 
 ResetRoomState()
@@ -237,16 +261,23 @@ function Module.Init(Ctx)
         RootPart.CFrame = CFrame.new(RootPart.Position + Delta.Unit * Step) * RootPart.CFrame.Rotation
     end
 
-    local function CastBlocked(Character, Origin, Dir, Len)
-        if Len <= 0.5 then return false end
+    -- Danh sách bỏ qua của cast: chỉ dựng lại 1 lần mỗi frame
+    local function RefreshFilter(Character)
+        if FilterStamp == Env.Now and FilterChar == Character then return end
+        FilterStamp, FilterChar = Env.Now, Character
         local Filter = { Character }
         if Env.Door then table.insert(Filter, Env.Door) end
         for _, Plr in Players:GetPlayers() do
             if Plr ~= LocalPlayer and Plr.Character then table.insert(Filter, Plr.Character) end
         end
         CastParams.FilterDescendantsInstances = Filter
+    end
+
+    local function CastBlocked(Character, Origin, Dir, Len, Radius)
+        if Len <= 0.5 then return false end
+        RefreshFilter(Character)
         local Unit = Dir.Unit
-        local Hit = workspace:Spherecast(Origin, AvoidRadius, Unit * Len, CastParams)
+        local Hit = workspace:Spherecast(Origin, Radius or AvoidRadius, Unit * Len, CastParams)
         if not Hit then return false end
         if Hit.Distance < 0.05 and Hit.Normal:Dot(Unit) > -0.1 then return false end
         if math.abs(Hit.Normal.Y) > 0.85 and math.abs(Unit.Y) < 0.35 then return false end
@@ -257,6 +288,70 @@ function Module.Init(Ctx)
         local Dir = CFrame.Angles(0, math.rad(AvoidAngles[Idx]) * Side, 0) * Base
         if CastBlocked(Character, Pos, Dir, AvoidLook) then return nil end
         return Dir
+    end
+
+    ---------------------------------------------------------------------------
+    -- Bám node: đi dọc đường tâm của PathfindNodes (server dùng cho quái nên
+    -- chắc chắn đủ rộng), tự đi tắt khi nhìn thẳng thấy node phía trước.
+    ---------------------------------------------------------------------------
+    local function NodePos(I)
+        return Env.Nodes[I].Position + Vector3.new(0, NodeLift, 0)
+    end
+
+    local function NearestNode(Point)
+        local Best, BestD
+        for I = 1, Env.Count do
+            local D = (NodePos(I) - Point).Magnitude
+            if not BestD or D < BestD then Best, BestD = I, D end
+        end
+        return Best
+    end
+
+    -- Trả về điểm cần bay tới, hoặc nil nếu để Steer xử lý (không có node / đã sát node đích)
+    local function NodeAim(Character, RootPart, Obj, Aim)
+        local Count = Env.Count
+        if Count == 0 then return nil end
+        local Pos = RootPart.Position
+
+        -- Nhìn thẳng tới đích được thì đi thẳng, không cần vòng node
+        local ToAim = Aim - Pos
+        if not CastBlocked(Character, Pos, ToAim, ToAim.Magnitude - 1, NodeRadius) then
+            S.NodeIdx = nil
+            return Aim
+        end
+
+        local Goal = NearestNode(Aim)
+        local Cur = S.NodeIdx
+        if S.NodeObj ~= Obj.Id or not Cur or Cur > Count or (NodePos(Cur) - Pos).Magnitude > NodeFar then
+            Cur = NearestNode(Pos)
+            S.NodeObj = Obj.Id
+        end
+
+        local Dir = Goal >= Cur and 1 or -1
+        while Cur ~= Goal do
+            local Here = (NodePos(Cur) - Pos).Magnitude
+            local Nxt = Cur + Dir
+            local NxtD = (NodePos(Nxt) - Pos).Magnitude
+            if Here < NodeReach or NxtD <= Here then
+                Cur = Nxt
+            else
+                break
+            end
+        end
+        S.NodeIdx = Cur
+        if Cur == Goal then return nil end
+
+        -- Đi tắt: chọn node xa nhất trong tầm nhìn thẳng
+        local Best = Cur
+        for K = 1, NodeLookAhead do
+            local I = Cur + Dir * K
+            if (Dir > 0 and I > Goal) or (Dir < 0 and I < Goal) then break end
+            local P = NodePos(I)
+            local To = P - Pos
+            if not CastBlocked(Character, Pos, To, To.Magnitude, NodeRadius) then Best = I end
+        end
+        S.NodeIdx = Best
+        return NodePos(Best)
     end
 
     local function Steer(Character, RootPart, Obj, Aim)
@@ -318,8 +413,34 @@ function Module.Init(Ctx)
             S.AvoidSide, S.AvoidIdx, S.SwitchAt = Side, 1, Now
         end
         S.PausedSince = S.PausedSince or Now
-        if Now - S.PausedSince > AvoidNotifyTime then Notify("Blocked", "Bị vật cản chặn, đang chờ") end
+        if Now - S.PausedSince > AvoidSqueezeTime then
+            -- Kín hết mọi hướng: thay vì đứng chờ, bật chế độ chui xuyên
+            S.Squeeze, S.SqueezeAt = true, Now
+            Notify("Squeeze", "Lối hẹp, đang chui xuyên qua")
+            return Aim
+        end
         return Pos
+    end
+
+    -- Đang cần di chuyển mà không nhích được -> kẹt -> bật chế độ chui
+    local function TrackStuck(Character, Pos, Aim)
+        local Now = Env.Now
+        if S.Squeeze then
+            local Delta = Aim - Pos
+            if CastBlocked(Character, Pos, Delta, Delta.Magnitude, 0.5) then S.SqueezeAt = Now end
+            if Now - S.SqueezeAt > SqueezeHold then
+                S.Squeeze = false
+                S.StuckPos = nil
+            end
+            return
+        end
+        if not S.StuckPos or (Pos - S.StuckPos).Magnitude > StuckDist then
+            S.StuckPos, S.StuckAt = Pos, Now
+        elseif Now - S.StuckAt > StuckTime then
+            S.Squeeze, S.SqueezeAt = true, Now
+            S.StuckPos = nil
+            Notify("Squeeze", "Bị kẹt ở lối hẹp, đang chui xuyên qua")
+        end
     end
 
     Module.AddCondition("Open", 5, function()
@@ -414,9 +535,20 @@ function Module.Init(Ctx)
         if not S.Flying or not S.Character then return end
         local Character = S.Character
         for _, P in Character:GetDescendants() do
-            if P:IsA("BasePart") and not (P.Parent == Character and CoreParts[P.Name]) then
-                if Noclip[P] == nil then Noclip[P] = P.CanCollide end
-                P.CanCollide = false
+            if P:IsA("BasePart") then
+                if P.Parent == Character and CoreParts[P.Name] then
+                    -- Phần lõi chỉ tắt va chạm khi đang ở chế độ chui; hết chế độ thì trả lại
+                    if S.Squeeze then
+                        if Noclip[P] == nil then Noclip[P] = P.CanCollide end
+                        P.CanCollide = false
+                    elseif Noclip[P] ~= nil then
+                        P.CanCollide = Noclip[P]
+                        Noclip[P] = nil
+                    end
+                else
+                    if Noclip[P] == nil then Noclip[P] = P.CanCollide end
+                    P.CanCollide = false
+                end
             end
         end
         for _, Plr in Players:GetPlayers() do
@@ -491,7 +623,21 @@ function Module.Init(Ctx)
             return
         end
         local Aim, Arrived = Follow(Obj)
-        if not Arrived then Aim = Steer(Character, RootPart, Obj, Aim) end
+        if Arrived then
+            S.Squeeze, S.StuckPos = false, nil
+        else
+            if S.ObjSeen ~= Obj.Id then
+                S.ObjSeen = Obj.Id
+                S.Squeeze, S.StuckPos = false, nil
+            end
+            local Via = NodeAim(Character, RootPart, Obj, Aim)
+            if Via then
+                Aim = Via
+            elseif not S.Squeeze then
+                Aim = Steer(Character, RootPart, Obj, Aim)
+            end
+            TrackStuck(Character, RootPart.Position, Aim)
+        end
         Fly(Character, Humanoid, RootPart, Aim, Arrived, Dt)
     end)
 end

@@ -6,7 +6,7 @@ local DoorWait = 1
 local HoverHeight = 3
 local EmptyList = {}
 
-local Module = { ApiVersion = 2 }
+local Module = { ApiVersion = 1 }
 
 local S = { On = false, Room = nil, RoomNum = nil, AttrSeen = nil, Flying = false, Character = nil, Humanoid = nil }
 local Conditions = {}

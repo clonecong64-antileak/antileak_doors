@@ -13,11 +13,22 @@ local Conditions = {}
 local Env = {}
 local Noclip = {}
 
--- Partial collision bypass: original CanCollide values we changed (own parts in Noclip, other players below).
--- Core body parts keep collision, so floors, walls, ceilings and terrain are never bypassed by us.
 local OtherSaved = {}
 local CoreParts = { HumanoidRootPart = true, Head = true, Torso = true, UpperTorso = true, LowerTorso = true }
 local Players = game:GetService("Players")
+
+local AvoidRadius = 1.1
+local AvoidLook = 8
+local AvoidStep = 6
+local AvoidAngles = { 30, 60, 90, 120 }
+local AvoidClearTime = 0.2
+local AvoidSwitchTime = 1
+local AvoidNotifyTime = 3
+
+local CastParams = RaycastParams.new()
+CastParams.FilterType = Enum.RaycastFilterType.Exclude
+CastParams.RespectCanCollide = true
+CastParams.IgnoreWater = true
 
 local function RestoreCollisions()
     for Part, Original in Noclip do
@@ -64,6 +75,12 @@ local function ResetRoomState()
     S.Notified = {}
     S.ActAt = {}
     S.Since = tick()
+    S.AvoidId = nil
+    S.AvoidSide = nil
+    S.AvoidIdx = 1
+    S.ClearSince = nil
+    S.PausedSince = nil
+    S.SwitchAt = 0
 end
 
 ResetRoomState()
@@ -220,6 +237,91 @@ function Module.Init(Ctx)
         RootPart.CFrame = CFrame.new(RootPart.Position + Delta.Unit * Step) * RootPart.CFrame.Rotation
     end
 
+    local function CastBlocked(Character, Origin, Dir, Len)
+        if Len <= 0.5 then return false end
+        local Filter = { Character }
+        if Env.Door then table.insert(Filter, Env.Door) end
+        for _, Plr in Players:GetPlayers() do
+            if Plr ~= LocalPlayer and Plr.Character then table.insert(Filter, Plr.Character) end
+        end
+        CastParams.FilterDescendantsInstances = Filter
+        local Unit = Dir.Unit
+        local Hit = workspace:Spherecast(Origin, AvoidRadius, Unit * Len, CastParams)
+        if not Hit then return false end
+        if Hit.Distance < 0.05 and Hit.Normal:Dot(Unit) > -0.1 then return false end
+        if math.abs(Hit.Normal.Y) > 0.85 and math.abs(Unit.Y) < 0.35 then return false end
+        return true
+    end
+
+    local function Probe(Character, Pos, Base, Side, Idx)
+        local Dir = CFrame.Angles(0, math.rad(AvoidAngles[Idx]) * Side, 0) * Base
+        if CastBlocked(Character, Pos, Dir, AvoidLook) then return nil end
+        return Dir
+    end
+
+    local function Steer(Character, RootPart, Obj, Aim)
+        local Pos = RootPart.Position
+        local Now = Env.Now
+        if S.AvoidId ~= Obj.Id then
+            S.AvoidId = Obj.Id
+            S.AvoidSide, S.AvoidIdx, S.ClearSince, S.PausedSince = nil, 1, nil, nil
+        end
+        local Delta = Aim - Pos
+        local Dist = Delta.Magnitude
+        if Dist < 0.1 then return Aim end
+        local Look = math.min(AvoidLook, Dist - (Obj.Reach or 2) - 1)
+        if not CastBlocked(Character, Pos, Delta, Look) then
+            if not S.AvoidSide then
+                S.PausedSince = nil
+                return Aim
+            end
+            S.ClearSince = S.ClearSince or Now
+            if Now - S.ClearSince >= AvoidClearTime then
+                S.AvoidSide, S.AvoidIdx, S.ClearSince, S.PausedSince = nil, 1, nil, nil
+                return Aim
+            end
+        else
+            S.ClearSince = nil
+        end
+        local Base = Flat(Delta)
+        if Base.Magnitude < 0.1 then Base = Flat(RootPart.CFrame.LookVector) end
+        if Base.Magnitude < 0.1 then return Pos end
+        Base = Base.Unit
+        if not S.AvoidSide then
+            local BestSide, BestIdx
+            for _, Side in { 1, -1 } do
+                for Idx = 1, #AvoidAngles do
+                    if Probe(Character, Pos, Base, Side, Idx) then
+                        if not BestIdx or Idx < BestIdx then BestSide, BestIdx = Side, Idx end
+                        break
+                    end
+                end
+            end
+            if BestSide then
+                S.AvoidSide, S.AvoidIdx, S.SwitchAt = BestSide, BestIdx, Now
+            end
+        end
+        local Side = S.AvoidSide
+        while Side do
+            local Idx = S.AvoidIdx
+            while Idx <= #AvoidAngles do
+                local Dir = Probe(Character, Pos, Base, Side, Idx)
+                if Dir then
+                    S.AvoidIdx = Idx
+                    S.PausedSince = nil
+                    return Vector3.new(Pos.X + Dir.X * AvoidStep, Pos.Y, Pos.Z + Dir.Z * AvoidStep)
+                end
+                Idx += 1
+            end
+            if Now - S.SwitchAt < AvoidSwitchTime then break end
+            Side = -Side
+            S.AvoidSide, S.AvoidIdx, S.SwitchAt = Side, 1, Now
+        end
+        S.PausedSince = S.PausedSince or Now
+        if Now - S.PausedSince > AvoidNotifyTime then Notify("Blocked", "Bị vật cản chặn, đang chờ") end
+        return Pos
+    end
+
     Module.AddCondition("Open", 5, function()
         local Door, DoorPart = Env.Door, Env.DoorPart
         if not Door or not DoorPart or Env.Locked then return nil end
@@ -311,14 +413,12 @@ function Module.Init(Ctx)
     Connections.AutoDoorNoclip = RunService.Stepped:Connect(function()
         if not S.Flying or not S.Character then return end
         local Character = S.Character
-        -- own character: only non-core parts (limbs, accessories, tools) stop colliding
         for _, P in Character:GetDescendants() do
             if P:IsA("BasePart") and not (P.Parent == Character and CoreParts[P.Name]) then
                 if Noclip[P] == nil then Noclip[P] = P.CanCollide end
                 P.CanCollide = false
             end
         end
-        -- other players: ignored locally so they don't block or push us
         for _, Plr in Players:GetPlayers() do
             local Other = Plr ~= LocalPlayer and Plr.Character
             if Other then
@@ -332,7 +432,6 @@ function Module.Init(Ctx)
         end
     end)
 
-    -- Respawn / character removal: restore every collision flag immediately
     Connections.AutoDoorRespawn = LocalPlayer.CharacterRemoving:Connect(function()
         StopFly()
         RestoreCollisions()
@@ -392,6 +491,7 @@ function Module.Init(Ctx)
             return
         end
         local Aim, Arrived = Follow(Obj)
+        if not Arrived then Aim = Steer(Character, RootPart, Obj, Aim) end
         Fly(Character, Humanoid, RootPart, Aim, Arrived, Dt)
     end)
 end

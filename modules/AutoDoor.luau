@@ -1,35 +1,34 @@
 local KeyItemNames = { "Key", "KeyBackdoor" }
 local KeyPickupName = "KeyObtain"
 local DrawerPromptName = "ActivateEventPrompt"
+local FlySpeed = 45
 local DoorWait = 1
 local HoverHeight = 3
 local EmptyList = {}
 
--- Walking / pathing (physics based, the Humanoid does the moving so map collision always applies)
-local ArriveFlat = 2.5      -- studs: distance at which a waypoint counts as reached
-local VerticalSlack = 6     -- studs: allowed height difference when judging "arrived"
-local PathRetry = 1         -- seconds between path requests
-local StuckCheck = 0.6      -- seconds between stuck checks
-local StuckMove = 0.4       -- studs: less movement than this per check = stuck
-
--- Partial collision bypass.
--- Only these parts of OUR character keep collision, so walls/floors/ceilings/map bounds still block us.
--- Everything else on our character (arms, legs, hands, feet, accessories, tools) stops colliding,
--- which removes snagging on props/doorframes. Map geometry is never modified.
-local CoreParts = { HumanoidRootPart = true, Head = true, Torso = true, UpperTorso = true, LowerTorso = true }
-
-local Players = game:GetService("Players")
-local PathfindingService = game:GetService("PathfindingService")
-
 local Module = { ApiVersion = 1 }
 
-local S = { On = false, Room = nil, RoomNum = nil, AttrSeen = nil, Active = nil, CollChar = nil, Walking = false, Character = nil, Humanoid = nil, Root = nil, Gen = 0 }
+local S = { On = false, Room = nil, RoomNum = nil, AttrSeen = nil, Flying = false, Character = nil, Humanoid = nil }
 local Conditions = {}
 local Env = {}
+local Noclip = {}
 
--- Original CanCollide values we changed (so they can always be restored)
-local OwnSaved = setmetatable({}, { __mode = "k" })
-local OtherSaved = setmetatable({}, { __mode = "k" })
+-- Partial collision bypass: original CanCollide values we changed (own parts in Noclip, other players below).
+-- Core body parts keep collision, so floors, walls, ceilings and terrain are never bypassed by us.
+local OtherSaved = {}
+local CoreParts = { HumanoidRootPart = true, Head = true, Torso = true, UpperTorso = true, LowerTorso = true }
+local Players = game:GetService("Players")
+
+local function RestoreCollisions()
+    for Part, Original in Noclip do
+        if Part.Parent then Part.CanCollide = Original end
+    end
+    table.clear(Noclip)
+    for Part, Original in OtherSaved do
+        if Part.Parent then Part.CanCollide = Original end
+    end
+    table.clear(OtherSaved)
+end
 
 local function Flat(V)
     return Vector3.new(V.X, 0, V.Z)
@@ -39,36 +38,14 @@ local function FlatDist(A, B)
     return Flat(A - B).Magnitude
 end
 
-local function RestoreCollisions()
-    for Part, Original in OwnSaved do
-        if Part.Parent then Part.CanCollide = Original end
-    end
-    table.clear(OwnSaved)
-    for Part, Original in OtherSaved do
-        if Part.Parent then Part.CanCollide = Original end
-    end
-    table.clear(OtherSaved)
-    S.CollChar = nil
-end
-
--- Stop driving the Humanoid and hand control back to the player.
-local function StopMove()
-    if not S.Walking then return end
-    S.Walking = false
-    S.Aim = nil
-    S.Waypoints = nil
+local function StopFly()
+    if not S.Flying then return end
+    S.Flying = false
+    RestoreCollisions()
     local Humanoid = S.Humanoid
-    if Humanoid and Humanoid.Parent then Humanoid:Move(Vector3.zero, false) end
+    if Humanoid and Humanoid.Parent then Humanoid.PlatformStand = false end
     S.Humanoid = nil
     S.Character = nil
-    S.Root = nil
-end
-
--- Fully release: stop walking and stop reducing collisions.
-local function Release()
-    S.Active = nil
-    StopMove()
-    RestoreCollisions()
 end
 
 local function ResetRoomState()
@@ -87,18 +64,6 @@ local function ResetRoomState()
     S.Notified = {}
     S.ActAt = {}
     S.Since = tick()
-    -- walking state
-    S.Gen = (S.Gen or 0) + 1
-    S.Aim = nil
-    S.Waypoints = nil
-    S.WpIdx = 1
-    S.GoalId = nil
-    S.GoalPos = nil
-    S.PathAt = 0
-    S.PathBusy = false
-    S.LastPos = nil
-    S.LastCheck = 0
-    S.StuckCount = 0
 end
 
 ResetRoomState()
@@ -117,7 +82,7 @@ function Module.SetEnabled(On)
     S.RoomNum = nil
     S.AttrSeen = nil
     ResetRoomState()
-    if not S.On then Release() end
+    if not S.On then StopFly() end
 end
 
 function Module.Init(Ctx)
@@ -231,61 +196,28 @@ function Module.Init(Ctx)
     end
 
     local function Follow(Obj)
-        local Reach = Obj.Reach or 2
-        local Here = Env.Pos
-        local Arrived = (Obj.Pos - Here).Magnitude <= Reach
-            or (FlatDist(Obj.Pos, Here) <= Reach and math.abs(Obj.Pos.Y - Here.Y) <= VerticalSlack)
-        if Arrived and Obj.Act then Obj.Act() end
-        return Obj.Pos, Arrived
+        if (Obj.Pos - Env.Pos).Magnitude <= (Obj.Reach or 2) then
+            if Obj.Act then Obj.Act() end
+            return Obj.Pos, true
+        end
+        return Obj.Pos, false
     end
 
-    -- Ask the engine's pathfinder for a route over real, collidable geometry.
-    -- If it fails (e.g. door still closed) we simply walk straight and let physics block us.
-    local function RequestPath(From, To)
-        S.PathBusy = true
-        S.PathAt = tick()
-        local Gen = S.Gen
-        task.spawn(function()
-            pcall(function()
-                local Path = PathfindingService:CreatePath({
-                    AgentRadius = 2,
-                    AgentHeight = 5,
-                    AgentCanJump = true,
-                    WaypointSpacing = 4,
-                })
-                Path:ComputeAsync(From, To)
-                if Gen == S.Gen and Path.Status == Enum.PathStatus.Success then
-                    S.Waypoints = Path:GetWaypoints()
-                    S.WpIdx = 1
-                end
-            end)
-            if Gen == S.Gen then S.PathBusy = false end
-        end)
-    end
-
-    -- Record the objective for this frame; the actual movement is applied in Stepped (below),
-    -- after the default control script, so our Humanoid:Move call is not overwritten.
-    local function Walk(Character, Humanoid, RootPart, Obj, Aim, Arrived)
-        if not S.Walking then
-            S.Walking = true
+    local function Fly(Character, Humanoid, RootPart, Aim, Arrived, Dt)
+        if not S.Flying then
+            S.Flying = true
             S.Character = Character
             S.Humanoid = Humanoid
-            S.Root = RootPart
+            Humanoid.PlatformStand = true
         end
-        if Arrived then
-            S.Aim = nil
-            S.Waypoints = nil
-            return
-        end
-        if S.GoalId ~= Obj.Id or not S.GoalPos or (S.GoalPos - Aim).Magnitude > 3 then
-            S.GoalId, S.GoalPos = Obj.Id, Aim
-            S.Waypoints = nil
-            S.PathAt = 0
-        end
-        S.Aim = Aim
-        if not S.Waypoints and not S.PathBusy and Env.Now - S.PathAt > PathRetry then
-            RequestPath(RootPart.Position, Aim)
-        end
+        RootPart.AssemblyLinearVelocity = Vector3.zero
+        RootPart.AssemblyAngularVelocity = Vector3.zero
+        if Arrived then return end
+        local Delta = Aim - RootPart.Position
+        local Dist = Delta.Magnitude
+        if Dist < 0.05 then return end
+        local Step = math.min(Dist, FlySpeed * math.min(Dt, 0.1))
+        RootPart.CFrame = CFrame.new(RootPart.Position + Delta.Unit * Step) * RootPart.CFrame.Rotation
     end
 
     Module.AddCondition("Open", 5, function()
@@ -362,7 +294,7 @@ function Module.Init(Ctx)
         local DoorPos = DoorPart.Position
         local Stand = StandPos(Side)
         if not IsOpen(Door) then
-            if FlatDist(Stand, Env.Pos) > 3 or math.abs(Stand.Y - Env.Pos.Y) > VerticalSlack then
+            if (Stand - Env.Pos).Magnitude > 3 then
                 return { Id = "stand", Pos = Stand, Reach = 3 }
             end
             S.StandSince = S.StandSince or Env.Now
@@ -376,112 +308,50 @@ function Module.Init(Ctx)
         return { Id = "cross", Pos = Vector3.new(DoorPos.X, Stand.Y, DoorPos.Z) - Side * 10, Reach = 2 }
     end)
 
-    -- Runs every physics step, before the simulation:
-    --  1) partial collision bypass (never touches terrain / map parts, never the core body parts)
-    --  2) applies the walking input to the Humanoid (normal Humanoid movement = normal collision)
     Connections.AutoDoorNoclip = RunService.Stepped:Connect(function()
-        local Char = S.On and S.Active or nil
-        if not Char or not Char.Parent then
-            if next(OwnSaved) or next(OtherSaved) then RestoreCollisions() end
-            return
-        end
-        if S.CollChar ~= Char then
-            RestoreCollisions()
-            S.CollChar = Char
-        end
-
-        -- own character: drop collision on non-core parts only
-        for _, P in Char:GetDescendants() do
-            if P:IsA("BasePart") and not (P.Parent == Char and CoreParts[P.Name]) then
-                if OwnSaved[P] == nil then OwnSaved[P] = P.CanCollide end
-                if P.CanCollide then P.CanCollide = false end
+        if not S.Flying or not S.Character then return end
+        local Character = S.Character
+        -- own character: only non-core parts (limbs, accessories, tools) stop colliding
+        for _, P in Character:GetDescendants() do
+            if P:IsA("BasePart") and not (P.Parent == Character and CoreParts[P.Name]) then
+                if Noclip[P] == nil then Noclip[P] = P.CanCollide end
+                P.CanCollide = false
             end
         end
-
-        -- other players: ignore them locally so we can slide through instead of getting pushed/blocked
+        -- other players: ignored locally so they don't block or push us
         for _, Plr in Players:GetPlayers() do
             local Other = Plr ~= LocalPlayer and Plr.Character
             if Other then
                 for _, P in Other:GetDescendants() do
                     if P:IsA("BasePart") then
                         if OtherSaved[P] == nil then OtherSaved[P] = P.CanCollide end
-                        if P.CanCollide then P.CanCollide = false end
+                        P.CanCollide = false
                     end
                 end
             end
         end
-
-        -- walking
-        if not S.Walking then return end
-        local Humanoid, Root = S.Humanoid, S.Root
-        if not Humanoid or not Humanoid.Parent or not Root or not Root.Parent then return end
-        local Aim = S.Aim
-        if not Aim then
-            Humanoid:Move(Vector3.zero, false)
-            return
-        end
-        local Pos = Root.Position
-        local Target = Aim
-        local Wps = S.Waypoints
-        if Wps then
-            local Wp = Wps[S.WpIdx]
-            while Wp and FlatDist(Wp.Position, Pos) < ArriveFlat do
-                S.WpIdx += 1
-                Wp = Wps[S.WpIdx]
-            end
-            if Wp then
-                Target = Wp.Position
-                if Wp.Action == Enum.PathWaypointAction.Jump then Humanoid.Jump = true end
-            else
-                S.Waypoints = nil
-            end
-        end
-        local Dir = Flat(Target - Pos)
-        if Dir.Magnitude > 0.5 then
-            Humanoid:Move(Dir.Unit, false)
-        else
-            Humanoid:Move(Vector3.zero, false)
-        end
-
-        -- stuck handling: jump (legit) and ask for a fresh path, never force the position
-        local Now = tick()
-        if Now - S.LastCheck >= StuckCheck then
-            if S.LastPos and FlatDist(S.LastPos, Pos) < StuckMove and Dir.Magnitude > 1.5 then
-                Humanoid.Jump = true
-                S.StuckCount += 1
-                if S.StuckCount >= 3 then
-                    S.Waypoints = nil
-                    S.PathAt = 0
-                    S.StuckCount = 0
-                end
-            else
-                S.StuckCount = 0
-            end
-            S.LastPos, S.LastCheck = Pos, Now
-        end
     end)
 
-    -- Respawn / character removal: give every collision flag back immediately.
+    -- Respawn / character removal: restore every collision flag immediately
     Connections.AutoDoorRespawn = LocalPlayer.CharacterRemoving:Connect(function()
-        Release()
+        StopFly()
+        RestoreCollisions()
     end)
 
-    Connections.AutoDoorLoop = RunService.Heartbeat:Connect(function()
+    Connections.AutoDoorLoop = RunService.Heartbeat:Connect(function(Dt)
         if not S.On then
-            Release()
+            StopFly()
             return
         end
         local Character, Humanoid, RootPart = GetRefs()
         if not Character or not Humanoid or not RootPart or not RootPart.Parent or Humanoid.Health <= 0 then
-            Release()
+            StopFly()
             return
         end
         if Character:GetAttribute("Hiding") == true or Functions.GetMinecart() then
-            Release()
+            StopFly()
             return
         end
-        if S.Character and S.Character ~= Character then StopMove() end
-        S.Active = Character
         local Attr = tonumber(LocalPlayer:GetAttribute("CurrentRoom"))
         if Attr and Attr ~= S.AttrSeen then
             S.AttrSeen = Attr
@@ -491,7 +361,7 @@ function Module.Init(Ctx)
         if not S.Room or not S.Room.Parent then
             S.Room = CurrentRooms:FindFirstChild(tostring(S.RoomNum))
             if not S.Room then
-                Release()
+                StopFly()
                 return
             end
         end
@@ -518,11 +388,11 @@ function Module.Init(Ctx)
             end
         end
         if not Obj then
-            StopMove()
+            StopFly()
             return
         end
         local Aim, Arrived = Follow(Obj)
-        Walk(Character, Humanoid, RootPart, Obj, Aim, Arrived)
+        Fly(Character, Humanoid, RootPart, Aim, Arrived, Dt)
     end)
 end
 

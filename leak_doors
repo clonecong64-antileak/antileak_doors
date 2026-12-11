@@ -25,17 +25,17 @@ local ModuleManifest = {
     ObjectHandler = { File = "ojb.luau", Api = 1 },
     MinecartAutoDrive = { File = "MinecartAutoDrive.luau", Api = 1 },
     AutoDamseek = { File = "AutoDamseek.lua", Api = 1 },
+    AutoDoor = { File = "AutoDoor.luau", Api = 1, Optional = true },
 }
 local Modules = {}
 for Name, Info in pairs(ModuleManifest) do
     local Mod = SafeLoad(ModuleBase .. Info.File)
-    if type(Mod) ~= "table" or type(Mod.Init) ~= "function" then
+    local Valid = type(Mod) == "table" and type(Mod.Init) == "function" and Mod.ApiVersion == Info.Api
+    if Valid then
+        Modules[Name] = Mod
+    elseif not Info.Optional then
         return
     end
-    if Mod.ApiVersion ~= Info.Api then
-        return
-    end
-    Modules[Name] = Mod
 end
 local CloneRef = cloneref or function(O) return O end
 local Players = CloneRef(game:GetService("Players"))
@@ -381,6 +381,10 @@ function Functions.SetupDoorReach(DoorObject)
             OpenSound.Played:Once(function() DoorReachState.Done[DoorObject] = true end)
         end
     end)
+end
+
+function Functions.IsDoorDone(DoorObject)
+    return DoorReachState.Done[DoorObject] == true
 end
 
 function Functions.ScanAllDoors()
@@ -1262,96 +1266,6 @@ do
     end)
 end
 
-local AutoDoor = { On = false, Room = nil, Idx = nil, Dir = nil, LastOpen = 0, LockNotified = false }
-
-local function AutoDoorFlat(V)
-    return Vector3.new(V.X, 0, V.Z)
-end
-
-local function AutoDoorNodes(Room)
-    local Folder = Room:FindFirstChild("PathfindNodes")
-    if not Folder then return nil end
-    local List = {}
-    for _, P in Folder:GetChildren() do
-        if P:IsA("BasePart") then table.insert(List, P) end
-    end
-    table.sort(List, function(A, B) return (tonumber(A.Name) or 0) < (tonumber(B.Name) or 0) end)
-    return List
-end
-
-Connections.AutoDoorLoop = RunService.Heartbeat:Connect(function()
-    AutoDoor.Dir = nil
-    if not AutoDoor.On or not Character or not RootPart then return end
-    if Character:GetAttribute("Hiding") == true or Functions.GetMinecart() then return end
-    local Num = tonumber(LocalPlayer:GetAttribute("CurrentRoom"))
-    local Room = Num and CurrentRooms:FindFirstChild(tostring(Num))
-    if not Room then return end
-    if AutoDoor.Room ~= Room then
-        AutoDoor.Room = Room
-        AutoDoor.Idx = nil
-        AutoDoor.LockNotified = false
-    end
-    local Pos = RootPart.Position
-    local Nodes = AutoDoorNodes(Room)
-    local Count = Nodes and #Nodes or 0
-    if Count > 0 then
-        if not AutoDoor.Idx then
-            local Best, BestD = 1, math.huge
-            for I, N in Nodes do
-                local D = (AutoDoorFlat(N.Position) - AutoDoorFlat(Pos)).Magnitude
-                if D < BestD then Best, BestD = I, D end
-            end
-            AutoDoor.Idx = Best
-        end
-        while AutoDoor.Idx <= Count and (AutoDoorFlat(Nodes[AutoDoor.Idx].Position) - AutoDoorFlat(Pos)).Magnitude < 4 do
-            AutoDoor.Idx += 1
-        end
-    end
-    local Door = Room:FindFirstChild("Door")
-    local DoorPart = Door and Door:FindFirstChild("Door")
-    local Locked = Door ~= nil and Door:FindFirstChild("Lock") ~= nil
-    if Door and DoorPart and not Locked then
-        Functions.SetupDoorReach(Door)
-        local ClientOpen = Door:FindFirstChild("ClientOpen")
-        local Now = tick()
-        if ClientOpen and not DoorReachState.Done[Door] and (DoorPart.Position - Pos).Magnitude < 25 and Now - AutoDoor.LastOpen > 1.5 then
-            AutoDoor.LastOpen = Now
-            ClientOpen:FireServer()
-        end
-    end
-    local Target
-    if Count > 0 and AutoDoor.Idx <= Count then
-        Target = Nodes[AutoDoor.Idx].Position
-    elseif DoorPart then
-        if Locked then
-            if not AutoDoor.LockNotified then
-                AutoDoor.LockNotified = true
-                Functions.Notify("Auto cửa", "Cửa bị khoá, cần chìa khoá", "info")
-            end
-            return
-        end
-        local From = Count > 0 and Nodes[Count].Position or Pos
-        local Forward = AutoDoorFlat(DoorPart.Position - From)
-        Target = DoorPart.Position + (Forward.Magnitude > 0.1 and Forward.Unit or Vector3.zero) * 8
-    else
-        return
-    end
-    local Dir = AutoDoorFlat(Target - Pos)
-    if Dir.Magnitude > 0.5 then AutoDoor.Dir = Dir.Unit end
-end)
-
-Functions.RegisterMoveFilter("AutoDoor", function(Mode, Vec)
-    local Dir = AutoDoor.Dir
-    if not AutoDoor.On or not Dir then return nil end
-    if typeof(Vec) == "Vector3" and Vec.Magnitude > 0.2 then return nil end
-    local Cam = Workspace.CurrentCamera
-    if not Cam then return nil end
-    local Rel = Cam.CFrame:VectorToObjectSpace(Dir)
-    local Out = Vector3.new(Rel.X, 0, Rel.Z)
-    if Out.Magnitude < 0.01 then return nil end
-    return Out.Unit
-end, 50)
-
 SecInteract:AddSwitch("Mở cửa từ xa", false, function(S)
     State.DoorReach  = S
     DoorReachEnabled = S
@@ -1368,9 +1282,12 @@ end)
 
 SecInteract:AddSwitch("Tự đi qua cửa", false, function(S)
     State.AutoDoor = S
-    AutoDoor.On = S
-    AutoDoor.Room = nil
-    AutoDoor.Idx = nil
+    local Mod = Modules.AutoDoor
+    if not Mod then
+        if S then Functions.Notify("Auto cửa", "Chưa tải được module AutoDoor", "info") end
+        return
+    end
+    Mod.SetEnabled(S)
     if S and not Globals.Controls then
         Functions.Notify("Auto cửa", "Executor không hỗ trợ require, không thể điều khiển nhân vật", "info")
     end
@@ -2887,6 +2804,7 @@ do
     local ModuleCtx = {
         State = State, Functions = Functions, Objects = Objects, Connections = Connections, Globals = Globals,
         Workspace = Workspace, RunService = RunService, LocalPlayer = LocalPlayer, RemotesFolder = RemotesFolder,
+        CurrentRooms = CurrentRooms,
         GetFloor = function() return Floor end,
         GetRefs = GetRefs,
         GetMainGame = function() return Functions.GetMainGame() end,
@@ -2902,6 +2820,14 @@ do
             for _, G in ipairs(HubGuis) do pcall(function() G:Destroy() end) end
             pcall(function() ScreenGui:Destroy() end)
             return
+        end
+    end
+    if Modules.AutoDoor then
+        local Ok = pcall(Modules.AutoDoor.Init, ModuleCtx)
+        if not Ok then
+            pcall(Modules.AutoDoor.SetEnabled, false)
+            Modules.AutoDoor = nil
+            State.AutoDoor = false
         end
     end
 end

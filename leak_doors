@@ -523,18 +523,13 @@ function Functions.ClassifyESP(Orig, Text)
     local Data = Entities[Name]
     if Data then
         local Alias = I18N.Tr(Data.Alias)
-        return "Entity", Alias, Alias, Name ~= "Snare"
+        return "Entity", Alias, Alias
     end
     if Name == "DoorFake" or Name == "FakeDoor" then
         local Alias = I18N.Tr("Dupe")
-        return "Entity", Alias, Alias, false
+        return "Entity", Alias, Alias
     end
-    if Services.Players:GetPlayerFromCharacter(Orig) then return "Player", Orig.Name, Orig.Name, false end
-    if ObjSet.Doors[Orig] or Name == "Ladder" then return "Door", Text, Text, false end
-    if ObjSet.Items[Orig] then return "Item", Text, Text, false end
-    if ObjSet.Chests[Orig] then return "Chest", Text, Text, false end
-    if ObjSet.Gold[Orig] then return "Gold", Text, Text, false end
-    if table.find(Objects.HidingSpots, Orig) then return "Hiding", Text, Text, false end
+    if ObjSet.Items[Orig] then return "Item", Text, Text end
     return nil
 end
 
@@ -544,11 +539,10 @@ function Functions.AddESP(Opt, RoomBased)
     if type(Opt.Text) == "string" then Opt.Text = I18N.Tr(Opt.Text) end
     if ESPBlacklist[Obj] then return end
     do
-        local Category, NameKey, DisplayName, Hitbox = Functions.ClassifyESP(Orig, Opt.Text)
+        local Category, NameKey, DisplayName = Functions.ClassifyESP(Orig, Opt.Text)
         Opt.Category = Category
         Opt.NameKey = NameKey
         Opt.DisplayName = DisplayName
-        Opt.Hitbox = Hitbox
         local Known = Category and Globals.ESPKnownNames[Category]
         if Known and NameKey and NameKey ~= "" and not Known[NameKey] then
             Known[NameKey] = true
@@ -1174,6 +1168,68 @@ Tabs.Misc:AddDropdown("Ngôn ngữ / Language", I18N.Lang == "en" and { "English
         Msg = Msg .. (New == "en" and " Re-execute the script to update the menu." or " Chạy lại script để cập nhật menu.")
     end
 end)
+
+do
+    local SecSpeed = MakeSection(Tabs.Misc, "Speed run", true)
+    local Label = Instance.new("TextLabel")
+    Label.Name = "SpeedRunTimer"
+    Label.AnchorPoint = Vector2.new(0.5, 0)
+    Label.Position = UDim2.new(0.5, 0, 0, 40)
+    Label.Size = UDim2.fromOffset(160, 36)
+    Label.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    Label.BackgroundTransparency = 0.45
+    Label.BorderSizePixel = 0
+    Label.TextColor3 = Color3.new(1, 1, 1)
+    Label.Font = Enum.Font.GothamBold
+    Label.TextSize = 22
+    Label.Text = "00:00.00"
+    Label.ZIndex = 60
+    Label.Visible = false
+    Instance.new("UICorner", Label).CornerRadius = UDim.new(0, 8)
+    Label.Parent = ScreenGui
+
+    local Running, StartedAt, Elapsed = false, 0, 0
+
+    local function Current()
+        if Running then return Elapsed + (os.clock() - StartedAt) end
+        return Elapsed
+    end
+
+    local function Format(T)
+        local Cs = math.floor(T * 100) % 100
+        local Sec = math.floor(T) % 60
+        local Min = math.floor(T / 60) % 60
+        local Hour = math.floor(T / 3600)
+        if Hour > 0 then return string.format("%d:%02d:%02d.%02d", Hour, Min, Sec, Cs) end
+        return string.format("%02d:%02d.%02d", Min, Sec, Cs)
+    end
+
+    Connections.SpeedRun = RunService.Heartbeat:Connect(function()
+        if Label.Visible then Label.Text = Format(Current()) end
+    end)
+
+    SecSpeed:AddSwitch("Hiện đồng hồ speed run", false, function(S)
+        Label.Visible = S
+        if S then Label.Text = Format(Current()) end
+    end)
+
+    SecSpeed:AddButton("Bắt đầu / Dừng", "Bấm", function()
+        if Running then
+            Elapsed = Elapsed + (os.clock() - StartedAt)
+            Running = false
+        else
+            StartedAt = os.clock()
+            Running = true
+        end
+        Label.Text = Format(Current())
+    end)
+
+    SecSpeed:AddButton("Đặt lại", "Bấm", function()
+        Elapsed = 0
+        StartedAt = os.clock()
+        Label.Text = Format(Current())
+    end)
+end
 
 do
     local SecJunk = MakeSection(Tabs.Misc, "Xoá vật linh tinh", true)
@@ -2048,70 +2104,12 @@ do
         if type(Fn) == "function" then Fn(ESP, ...) end
     end
 
-    local function ParseNumber(Text, Default, Min, Max)
-        local V = tonumber(Text)
-        if not V then return Default end
-        if Min and V < Min then V = Min end
-        if Max and V > Max then V = Max end
-        return V
+    local Sec = nil
+    if type(Window.CreateSecondaryTab) == "function" then
+        local Ok, Result = pcall(Window.CreateSecondaryTab, Window, "ESP Tên")
+        if Ok then Sec = Result end
     end
-
-    local function NewAdvHost(Name)
-        local Sec = nil
-        if type(Window.CreateSecondaryTab) == "function" then
-            local Ok, Result = pcall(Window.CreateSecondaryTab, Window, Name)
-            if Ok then Sec = Result end
-        end
-        local Fallback = (not Sec) and MakeSection(Tabs.Visuals, Name, false) or nil
-        local MultiSection = nil
-        local Host = {}
-        function Host.Toggle(Label, Default, Cb, Flag)
-            Label = I18N.Tr(Label)
-            if Sec then return Sec:AddToggle(Label, Default, Cb, Flag) end
-            return Fallback:AddSwitch(Label, Default, Cb, Flag)
-        end
-        function Host.Dropdown(Label, Options, Cb, Flag)
-            Label = I18N.Tr(Label)
-            if Sec then return Sec:AddDropdown(Label, Options, Cb, Flag) end
-            return Fallback:AddDropdown(Label, Options, Cb, Flag)
-        end
-        function Host.Textbox(Label, Default, Cb, Placeholder, Flag)
-            Label = I18N.Tr(Label)
-            if Sec then return Sec:AddTextbox(Label, Default, Cb, Placeholder, Flag) end
-            return Fallback:AddTextBox(Label, Default, Cb, Placeholder, Flag)
-        end
-        function Host.Multi(Label, Options, Cb, Flag)
-            Label = I18N.Tr(Label)
-            if Sec and type(Sec.AddMultiDropdown) == "function" then
-                return Sec:AddMultiDropdown(Label, Options, Cb, Flag, {})
-            end
-            local Target = Fallback
-            if not Target then
-                MultiSection = MultiSection or MakeSection(Tabs.Visuals, Name, false)
-                Target = MultiSection
-            end
-            return Target:AddMultiDropdown(Label, Options, Cb, Flag, {})
-        end
-        return Host
-    end
-
-    local DistHost = NewAdvHost("ESP Khoảng cách")
-    DistHost.Textbox("Tối đa chung (0 = không giới hạn)", "0", function(T)
-        ESPCall("SetMaxDistance", "All", ParseNumber(T, 0, 0))
-    end, "0", "adv_dist_all")
-
-    local DistCategories = {
-        { "Door", "Cửa & Thang" }, { "Entity", "Thực thể" }, { "Item", "Vật phẩm" }, { "Player", "Người" },
-        { "Chest", "Rương" }, { "Hiding", "Chỗ trốn" }, { "Gold", "Vàng" },
-    }
-    for _, C in ipairs(DistCategories) do
-        DistHost.Textbox("Tối đa: " .. C[2], "0", function(T)
-            ESPCall("SetMaxDistance", C[1], ParseNumber(T, 0, 0))
-        end, "0", "adv_dist_" .. C[1])
-    end
-    DistHost.Textbox("Tỉ lệ cỡ chữ khoảng cách", "1", function(T)
-        ESP.DistanceSizeRatio = ParseNumber(T, 1, 0.3, 3)
-    end, "1", "adv_dist_text_ratio")
+    local Fallback = MakeSection(Tabs.Visuals, "ESP Tên", false)
 
     for _, D in pairs(Entities) do Globals.ESPKnownNames.Entity[I18N.Tr(D.Alias)] = true end
     Globals.ESPKnownNames.Entity[I18N.Tr("Dupe")] = true
@@ -2124,15 +2122,20 @@ do
         return List
     end
 
-    local NameHost = NewAdvHost("ESP Tên")
     local NameMulti = {}
     local function AddNameFilter(Category, ToggleLabel, DropLabel, FlagKey)
-        NameHost.Toggle(ToggleLabel, false, function(S)
-            ESPCall("SetNameFilter", Category, S)
-        end, "adv_name_" .. FlagKey .. "_on")
-        NameMulti[Category] = NameHost.Multi(DropLabel, BuildNameOptions(Category), function(List)
-            ESPCall("SetNameSelection", Category, List)
-        end, "adv_name_" .. FlagKey .. "_list")
+        ToggleLabel = I18N.Tr(ToggleLabel)
+        DropLabel = I18N.Tr(DropLabel)
+        local OnCb = function(S) ESPCall("SetNameFilter", Category, S) end
+        local ListCb = function(List) ESPCall("SetNameSelection", Category, List) end
+        local OnFlag, ListFlag = "adv_name_" .. FlagKey .. "_on", "adv_name_" .. FlagKey .. "_list"
+        if Sec then Sec:AddToggle(ToggleLabel, false, OnCb, OnFlag) else Fallback:AddSwitch(ToggleLabel, false, OnCb, OnFlag) end
+        local Options = BuildNameOptions(Category)
+        if Sec and type(Sec.AddMultiDropdown) == "function" then
+            NameMulti[Category] = Sec:AddMultiDropdown(DropLabel, Options, ListCb, ListFlag, {})
+        else
+            NameMulti[Category] = Fallback:AddMultiDropdown(DropLabel, Options, ListCb, ListFlag, {})
+        end
     end
     AddNameFilter("Entity", "Lọc tên quái vật", "Tên quái vật hiển thị", "entity")
     AddNameFilter("Item", "Lọc tên vật phẩm", "Tên vật phẩm hiển thị", "item")
@@ -2144,39 +2147,6 @@ do
             if M.AddOption then M:AddOption(Key) else M:Refresh(BuildNameOptions(Category), true) end
         end)
     end
-
-    local HitboxHost = NewAdvHost("ESP Hitbox")
-    local HitboxStyles = { ["Đặc + viền"] = "Both", ["Hộp đặc"] = "Solid", ["Khung viền"] = "Outline" }
-    local HitboxColors = {
-        ["Đỏ"] = Color3.fromRGB(255, 0, 0), ["Cam"] = Color3.fromRGB(255, 140, 0), ["Vàng"] = Color3.fromRGB(255, 220, 0),
-        ["Xanh lá"] = Color3.fromRGB(0, 255, 0), ["Xanh biển"] = Color3.fromRGB(0, 140, 255),
-        ["Tím"] = Color3.fromRGB(180, 70, 255), ["Trắng"] = Color3.fromRGB(255, 255, 255),
-    }
-    HitboxHost.Toggle("Hiện hitbox quái vật", false, function(S)
-        ESPCall("SetHitbox", "Enabled", S)
-    end, "adv_hb_on")
-    HitboxHost.Dropdown("Kiểu hitbox", { "Đặc + viền", "Hộp đặc", "Khung viền" }, function(V)
-        ESPCall("SetHitbox", "Style", HitboxStyles[V] or "Both")
-    end, "adv_hb_style")
-    HitboxHost.Dropdown("Màu hitbox", { "Theo màu ESP", "Đỏ", "Cam", "Vàng", "Xanh lá", "Xanh biển", "Tím", "Trắng", "Cầu vồng" }, function(V)
-        ESPCall("SetHitbox", "Rainbow", V == "Cầu vồng")
-        ESPCall("SetHitbox", "Color", HitboxColors[V])
-    end, "adv_hb_color")
-    HitboxHost.Textbox("Độ trong suốt hộp (0-1)", "0.7", function(T)
-        ESPCall("SetHitbox", "Transparency", ParseNumber(T, 0.7, 0, 1))
-    end, "0.7", "adv_hb_trans")
-    HitboxHost.Textbox("Độ dày viền (stud)", "0.15", function(T)
-        ESPCall("SetHitbox", "Thickness", ParseNumber(T, 0.15, 0.02, 2))
-    end, "0.15", "adv_hb_thick")
-    HitboxHost.Textbox("Mở rộng hitbox (stud)", "0", function(T)
-        ESPCall("SetHitbox", "Expand", ParseNumber(T, 0, -5, 20))
-    end, "0", "adv_hb_expand")
-    HitboxHost.Dropdown("Nguồn kích thước", { "Cả model", "Phần chính" }, function(V)
-        ESPCall("SetHitbox", "Source", V == "Phần chính" and "Part" or "Model")
-    end, "adv_hb_source")
-    HitboxHost.Toggle("Hitbox xuyên tường", true, function(S)
-        ESPCall("SetHitbox", "AlwaysOnTop", S)
-    end, "adv_hb_ontop")
 end
 
 Tabs.Visuals:AddSwitch("Bỏ Cutscene", false, function(S)

@@ -7,12 +7,14 @@ do
 end
 
 local LoadStart = tick()
+-- Không pcall: lỗi tải/biên dịch/chạy module sẽ hiện nguyên văn để biết lỗi ở đâu
 local function SafeLoad(Url)
-    local Ok, Res = pcall(function() return loadstring(game:HttpGet(Url))() end)
-    if not Ok or Res == nil then
-        return nil
+    local Src = game:HttpGet(Url)
+    local Fn, CompileErr = loadstring(Src)
+    if not Fn then
+        error("[SafeLoad] Lỗi biên dịch " .. Url .. ": " .. tostring(CompileErr), 0)
     end
-    return Res
+    return Fn()
 end
 local UILibrary = SafeLoad("https://raw.githubusercontent.com/congkun432-ops/CongSkibidiHub/refs/heads/main/menu_raw")
 local ESP = SafeLoad("https://raw.githubusercontent.com/clonecong64-antileak/antileak_doors/refs/heads/main/esp_lib.luau")
@@ -25,17 +27,15 @@ local ModuleManifest = {
     ObjectHandler = { File = "ojb.luau", Api = 1 },
     MinecartAutoDrive = { File = "MinecartAutoDrive.luau", Api = 1 },
     AutoDamseek = { File = "AutoDamseek.lua", Api = 1 },
-    AutoDoor = { File = "AutoDoor.luau", Api = 1, Optional = true },
+    AutoDoor = { File = "AutoDoor.luau", Api = 1 },
 }
 local Modules = {}
 for Name, Info in pairs(ModuleManifest) do
     local Mod = SafeLoad(ModuleBase .. Info.File)
-    local Valid = type(Mod) == "table" and type(Mod.Init) == "function" and Mod.ApiVersion == Info.Api
-    if Valid then
-        Modules[Name] = Mod
-    elseif not Info.Optional then
-        return
-    end
+    assert(type(Mod) == "table", "[Module " .. Name .. "] không trả về table (nhận " .. typeof(Mod) .. ") - file: " .. Info.File)
+    assert(type(Mod.Init) == "function", "[Module " .. Name .. "] thiếu hàm Init")
+    assert(Mod.ApiVersion == Info.Api, "[Module " .. Name .. "] sai ApiVersion: " .. tostring(Mod.ApiVersion) .. " (cần " .. tostring(Info.Api) .. ")")
+    Modules[Name] = Mod
 end
 local CloneRef = cloneref or function(O) return O end
 local Players = CloneRef(game:GetService("Players"))
@@ -516,11 +516,45 @@ Connections.RoomESPHandler = LocalPlayer:GetAttributeChangedSignal("CurrentRoom"
     end
 end)
 
+Globals.ESPKnownNames = { Entity = {}, Item = {} }
+
+function Functions.ClassifyESP(Orig, Text)
+    local Name = Orig.Name
+    local Data = Entities[Name]
+    if Data then
+        local Alias = I18N.Tr(Data.Alias)
+        return "Entity", Alias, Alias, Name ~= "Snare"
+    end
+    if Name == "DoorFake" or Name == "FakeDoor" then
+        local Alias = I18N.Tr("Dupe")
+        return "Entity", Alias, Alias, false
+    end
+    if Services.Players:GetPlayerFromCharacter(Orig) then return "Player", Orig.Name, Orig.Name, false end
+    if ObjSet.Doors[Orig] or Name == "Ladder" then return "Door", Text, Text, false end
+    if ObjSet.Items[Orig] then return "Item", Text, Text, false end
+    if ObjSet.Chests[Orig] then return "Chest", Text, Text, false end
+    if ObjSet.Gold[Orig] then return "Gold", Text, Text, false end
+    if table.find(Objects.HidingSpots, Orig) then return "Hiding", Text, Text, false end
+    return nil
+end
+
 function Functions.AddESP(Opt, RoomBased)
     local Obj = Opt.Object; if not Obj then return end
     local Orig = Obj
     if type(Opt.Text) == "string" then Opt.Text = I18N.Tr(Opt.Text) end
     if ESPBlacklist[Obj] then return end
+    do
+        local Category, NameKey, DisplayName, Hitbox = Functions.ClassifyESP(Orig, Opt.Text)
+        Opt.Category = Category
+        Opt.NameKey = NameKey
+        Opt.DisplayName = DisplayName
+        Opt.Hitbox = Hitbox
+        local Known = Category and Globals.ESPKnownNames[Category]
+        if Known and NameKey and NameKey ~= "" and not Known[NameKey] then
+            Known[NameKey] = true
+            if Globals.OnNewESPName then task.defer(Globals.OnNewESPName, Category, NameKey) end
+        end
+    end
     if not Obj:IsA("BasePart") and not Obj:IsA("Model") then
         local Found = nil
         for _, Desc in Obj:GetDescendants() do
@@ -1140,6 +1174,51 @@ Tabs.Misc:AddDropdown("Ngôn ngữ / Language", I18N.Lang == "en" and { "English
         Msg = Msg .. (New == "en" and " Re-execute the script to update the menu." or " Chạy lại script để cập nhật menu.")
     end
 end)
+
+do
+    local SecJunk = MakeSection(Tabs.Misc, "Xoá vật linh tinh", true)
+    local JunkNames = { Luggage_Cart = true, Rug = true }
+    local JunkOn = false
+    local JunkRemoved = {}
+
+    local function IsJunk(O)
+        if JunkNames[O.Name] then return true end
+        return O.Name == "Union" and O:FindFirstAncestor("Typewriter") ~= nil
+    end
+
+    local function RemoveJunk(O)
+        if JunkRemoved[O] or not IsJunk(O) then return end
+        local P = O.Parent
+        if not P then return end
+        JunkRemoved[O] = P
+        O.Parent = nil
+    end
+
+    local function RestoreJunk()
+        for O, P in pairs(JunkRemoved) do
+            pcall(function()
+                if P and P:IsDescendantOf(Workspace) then O.Parent = P end
+            end)
+        end
+        table.clear(JunkRemoved)
+    end
+
+    SecJunk:AddSwitch("Xoá vật linh tinh (Typewriter, Luggage Cart, Rug)", false, function(S)
+        JunkOn = S
+        if S then
+            for _, O in CurrentRooms:GetDescendants() do pcall(RemoveJunk, O) end
+            if not Connections.JunkRemover then
+                Connections.JunkRemover = CurrentRooms.DescendantAdded:Connect(function(O)
+                    if not JunkOn then return end
+                    task.defer(pcall, RemoveJunk, O)
+                end)
+            end
+        else
+            if Connections.JunkRemover then Connections.JunkRemover:Disconnect(); Connections.JunkRemover = nil end
+            RestoreJunk()
+        end
+    end)
+end
 
 local SecUtilJump  = MakeSection(Tabs.Utility, "Nút nhảy", true)
 local SecUtilThird = MakeSection(Tabs.Utility, "Góc nhìn 3", false)
@@ -1963,6 +2042,143 @@ Tabs.Visuals:AddTextBox("Cỡ chữ ESP", "20", function(T)
     ESP:SetTextSize(V)
 end)
 
+do
+    local function ESPCall(Method, ...)
+        local Fn = ESP[Method]
+        if type(Fn) == "function" then Fn(ESP, ...) end
+    end
+
+    local function ParseNumber(Text, Default, Min, Max)
+        local V = tonumber(Text)
+        if not V then return Default end
+        if Min and V < Min then V = Min end
+        if Max and V > Max then V = Max end
+        return V
+    end
+
+    local function NewAdvHost(Name)
+        local Sec = nil
+        if type(Window.CreateSecondaryTab) == "function" then
+            local Ok, Result = pcall(Window.CreateSecondaryTab, Window, Name)
+            if Ok then Sec = Result end
+        end
+        local Fallback = (not Sec) and MakeSection(Tabs.Visuals, Name, false) or nil
+        local MultiSection = nil
+        local Host = {}
+        function Host.Toggle(Label, Default, Cb, Flag)
+            Label = I18N.Tr(Label)
+            if Sec then return Sec:AddToggle(Label, Default, Cb, Flag) end
+            return Fallback:AddSwitch(Label, Default, Cb, Flag)
+        end
+        function Host.Dropdown(Label, Options, Cb, Flag)
+            Label = I18N.Tr(Label)
+            if Sec then return Sec:AddDropdown(Label, Options, Cb, Flag) end
+            return Fallback:AddDropdown(Label, Options, Cb, Flag)
+        end
+        function Host.Textbox(Label, Default, Cb, Placeholder, Flag)
+            Label = I18N.Tr(Label)
+            if Sec then return Sec:AddTextbox(Label, Default, Cb, Placeholder, Flag) end
+            return Fallback:AddTextBox(Label, Default, Cb, Placeholder, Flag)
+        end
+        function Host.Multi(Label, Options, Cb, Flag)
+            Label = I18N.Tr(Label)
+            if Sec and type(Sec.AddMultiDropdown) == "function" then
+                return Sec:AddMultiDropdown(Label, Options, Cb, Flag, {})
+            end
+            local Target = Fallback
+            if not Target then
+                MultiSection = MultiSection or MakeSection(Tabs.Visuals, Name, false)
+                Target = MultiSection
+            end
+            return Target:AddMultiDropdown(Label, Options, Cb, Flag, {})
+        end
+        return Host
+    end
+
+    local DistHost = NewAdvHost("ESP Khoảng cách")
+    DistHost.Textbox("Tối đa chung (0 = không giới hạn)", "0", function(T)
+        ESPCall("SetMaxDistance", "All", ParseNumber(T, 0, 0))
+    end, "0", "adv_dist_all")
+
+    local DistCategories = {
+        { "Door", "Cửa & Thang" }, { "Entity", "Thực thể" }, { "Item", "Vật phẩm" }, { "Player", "Người" },
+        { "Chest", "Rương" }, { "Hiding", "Chỗ trốn" }, { "Gold", "Vàng" },
+    }
+    for _, C in ipairs(DistCategories) do
+        DistHost.Textbox("Tối đa: " .. C[2], "0", function(T)
+            ESPCall("SetMaxDistance", C[1], ParseNumber(T, 0, 0))
+        end, "0", "adv_dist_" .. C[1])
+    end
+    DistHost.Textbox("Tỉ lệ cỡ chữ khoảng cách", "1", function(T)
+        ESP.DistanceSizeRatio = ParseNumber(T, 1, 0.3, 3)
+    end, "1", "adv_dist_text_ratio")
+
+    for _, D in pairs(Entities) do Globals.ESPKnownNames.Entity[I18N.Tr(D.Alias)] = true end
+    Globals.ESPKnownNames.Entity[I18N.Tr("Dupe")] = true
+    for _, L in pairs(ItemNames) do Globals.ESPKnownNames.Item[I18N.Tr(L)] = true end
+
+    local function BuildNameOptions(Category)
+        local List = {}
+        for K in pairs(Globals.ESPKnownNames[Category]) do List[#List + 1] = K end
+        table.sort(List)
+        return List
+    end
+
+    local NameHost = NewAdvHost("ESP Tên")
+    local NameMulti = {}
+    local function AddNameFilter(Category, ToggleLabel, DropLabel, FlagKey)
+        NameHost.Toggle(ToggleLabel, false, function(S)
+            ESPCall("SetNameFilter", Category, S)
+        end, "adv_name_" .. FlagKey .. "_on")
+        NameMulti[Category] = NameHost.Multi(DropLabel, BuildNameOptions(Category), function(List)
+            ESPCall("SetNameSelection", Category, List)
+        end, "adv_name_" .. FlagKey .. "_list")
+    end
+    AddNameFilter("Entity", "Lọc tên quái vật", "Tên quái vật hiển thị", "entity")
+    AddNameFilter("Item", "Lọc tên vật phẩm", "Tên vật phẩm hiển thị", "item")
+
+    Globals.OnNewESPName = function(Category, Key)
+        local M = NameMulti[Category]
+        if type(M) ~= "table" then return end
+        pcall(function()
+            if M.AddOption then M:AddOption(Key) else M:Refresh(BuildNameOptions(Category), true) end
+        end)
+    end
+
+    local HitboxHost = NewAdvHost("ESP Hitbox")
+    local HitboxStyles = { ["Đặc + viền"] = "Both", ["Hộp đặc"] = "Solid", ["Khung viền"] = "Outline" }
+    local HitboxColors = {
+        ["Đỏ"] = Color3.fromRGB(255, 0, 0), ["Cam"] = Color3.fromRGB(255, 140, 0), ["Vàng"] = Color3.fromRGB(255, 220, 0),
+        ["Xanh lá"] = Color3.fromRGB(0, 255, 0), ["Xanh biển"] = Color3.fromRGB(0, 140, 255),
+        ["Tím"] = Color3.fromRGB(180, 70, 255), ["Trắng"] = Color3.fromRGB(255, 255, 255),
+    }
+    HitboxHost.Toggle("Hiện hitbox quái vật", false, function(S)
+        ESPCall("SetHitbox", "Enabled", S)
+    end, "adv_hb_on")
+    HitboxHost.Dropdown("Kiểu hitbox", { "Đặc + viền", "Hộp đặc", "Khung viền" }, function(V)
+        ESPCall("SetHitbox", "Style", HitboxStyles[V] or "Both")
+    end, "adv_hb_style")
+    HitboxHost.Dropdown("Màu hitbox", { "Theo màu ESP", "Đỏ", "Cam", "Vàng", "Xanh lá", "Xanh biển", "Tím", "Trắng", "Cầu vồng" }, function(V)
+        ESPCall("SetHitbox", "Rainbow", V == "Cầu vồng")
+        ESPCall("SetHitbox", "Color", HitboxColors[V])
+    end, "adv_hb_color")
+    HitboxHost.Textbox("Độ trong suốt hộp (0-1)", "0.7", function(T)
+        ESPCall("SetHitbox", "Transparency", ParseNumber(T, 0.7, 0, 1))
+    end, "0.7", "adv_hb_trans")
+    HitboxHost.Textbox("Độ dày viền (stud)", "0.15", function(T)
+        ESPCall("SetHitbox", "Thickness", ParseNumber(T, 0.15, 0.02, 2))
+    end, "0.15", "adv_hb_thick")
+    HitboxHost.Textbox("Mở rộng hitbox (stud)", "0", function(T)
+        ESPCall("SetHitbox", "Expand", ParseNumber(T, 0, -5, 20))
+    end, "0", "adv_hb_expand")
+    HitboxHost.Dropdown("Nguồn kích thước", { "Cả model", "Phần chính" }, function(V)
+        ESPCall("SetHitbox", "Source", V == "Phần chính" and "Part" or "Model")
+    end, "adv_hb_source")
+    HitboxHost.Toggle("Hitbox xuyên tường", true, function(S)
+        ESPCall("SetHitbox", "AlwaysOnTop", S)
+    end, "adv_hb_ontop")
+end
+
 Tabs.Visuals:AddSwitch("Bỏ Cutscene", false, function(S)
     State.RemoveCutscenes = S
     local CutsceneNames = {"Figure","FigureEnd","FigureHotelEnd","FigureHotelFire","SeekIntroFools","SeekIntroHotel","SeekIntroMines","SewerSeekLower","GrumbleNestEnd","EyestalkIntro","_SeekCutscene"}
@@ -2650,6 +2866,255 @@ Connections.AutoInteract = RunService.Heartbeat:Connect(function()
     end
 end)
 
+do
+    local SecPull = MakeSection(Tabs.General, "Kéo vật phẩm & ngăn kéo", false)
+
+    State.PullItems, State.PullDrawers = false, false
+    State.PullRange, State.PullDistance = 40, 4
+
+    local DrawerNames = { DrawerContainer = true }
+    local SkipItems = { LeverForGate = true, ElevatorBreaker = true, Ladder = true }
+
+    local Drawers, DrawerSet = {}, setmetatable({}, { __mode = "k" })
+    local Recs = setmetatable({}, { __mode = "k" })
+    local Stamp = setmetatable({}, { __mode = "k" })
+    local Held = { Items = {}, Drawers = {} }
+    local Moved = {}
+    local Seen, Warned = {}, {}
+    local Frame, DrawerWatching = 0, false
+
+    local function AddDrawer(O)
+        if DrawerSet[O] or not DrawerNames[O.Name] or not O:IsA("Model") then return end
+        DrawerSet[O] = true
+        table.insert(Drawers, O)
+    end
+
+    local function EnsureDrawerWatch()
+        if DrawerWatching then return end
+        DrawerWatching = true
+        for _, O in CurrentRooms:GetDescendants() do AddDrawer(O) end
+        Connections.PullDrawerWatch = CurrentRooms.DescendantAdded:Connect(AddDrawer)
+    end
+
+    local function Restore(Kind, P, Old)
+        pcall(function()
+            if P.Parent then
+                P.CanCollide = Old
+                P.AssemblyLinearVelocity = Vector3.zero
+            end
+        end)
+        Held[Kind][P] = nil
+    end
+
+    local function RestoreMoved(Obj, Rec)
+        pcall(function()
+            if Obj.Parent then
+                if Obj:IsA("Model") then Obj:PivotTo(Rec.CF) else Obj.CFrame = Rec.CF end
+            end
+        end)
+        Moved[Obj] = nil
+    end
+
+    local function Release(Kind)
+        for P, Old in pairs(Held[Kind]) do Restore(Kind, P, Old) end
+        if Kind == "Items" then
+            for Obj, Rec in pairs(Moved) do RestoreMoved(Obj, Rec) end
+        end
+    end
+
+    local function Sweep(Kind)
+        for P, Old in pairs(Held[Kind]) do
+            if Stamp[P] ~= Frame then Restore(Kind, P, Old) end
+        end
+        if Kind == "Items" then
+            for Obj, Rec in pairs(Moved) do
+                if Rec.Stamp ~= Frame then RestoreMoved(Obj, Rec) end
+            end
+        end
+    end
+
+    local NetOn, OrigSleep, OrigFocus = false, nil, nil
+    local function NetSet(On)
+        if On == NetOn then return end
+        NetOn = On
+        pcall(function()
+            if On then
+                OrigSleep = settings().Physics.AllowSleep
+                OrigFocus = LocalPlayer.ReplicationFocus
+                settings().Physics.AllowSleep = false
+                LocalPlayer.ReplicationFocus = workspace
+            else
+                if OrigSleep ~= nil then settings().Physics.AllowSleep = OrigSleep end
+                LocalPlayer.ReplicationFocus = OrigFocus
+            end
+        end)
+    end
+
+    local function DrawerRoomNum(Obj)
+        local R = Obj
+        while R and R.Parent ~= CurrentRooms do R = R.Parent end
+        return R and tonumber(R.Name) or nil
+    end
+
+    function Functions.ReleasePulled()
+        Release("Items"); Release("Drawers"); NetSet(false)
+    end
+
+    local function GetRec(Obj)
+        local Rec = Recs[Obj]
+        if Rec and tick() - Rec.T < 2 then return Rec end
+        local IsModel = Obj:IsA("Model")
+        if not IsModel and not Obj:IsA("BasePart") then return nil end
+        Rec = { Parts = {}, Prompts = {}, T = tick(), Radius = 1 }
+        if Obj:IsA("BasePart") then table.insert(Rec.Parts, Obj) end
+        for _, D in Obj:GetDescendants() do
+            if D:IsA("BasePart") then table.insert(Rec.Parts, D)
+            elseif D:IsA("ProximityPrompt") then table.insert(Rec.Prompts, D) end
+        end
+        local Ok, Size = pcall(function()
+            return IsModel and Obj:GetExtentsSize() or Obj.Size
+        end)
+        if Ok and Size then Rec.Radius = math.max(Size.X, Size.Z) / 2 end
+        Recs[Obj] = Rec
+        return Rec
+    end
+
+    local function PosOf(Obj)
+        if Obj:IsA("Model") then return Obj:GetPivot().Position end
+        return Obj.Position
+    end
+
+    local function Pull(Kind, Obj, Rec, Root, Slot)
+        local Look = Vector3.new(Root.CFrame.LookVector.X, 0, Root.CFrame.LookVector.Z)
+        Look = Look.Magnitude > 0.01 and Look.Unit or Vector3.new(0, 0, -1)
+        local Right = Vector3.new(-Look.Z, 0, Look.X)
+        local Col = (Slot - 1) % 5 - 2
+        local Row = math.floor((Slot - 1) / 5)
+        local TargetPos = Root.Position + Look * State.PullDistance + Right * Col + Vector3.new(0, Row, 0)
+
+        local Movable, Owned = {}, false
+        for _, P in Rec.Parts do
+            local Asm = P.Parent and P.AssemblyRootPart
+            if Asm and not Asm.Anchored then
+                table.insert(Movable, P)
+                if not isnetworkowner or isnetworkowner(Asm) then Owned = true end
+            end
+        end
+
+        if #Movable == 0 then
+            if not Warned[Kind] then
+                Warned[Kind] = true
+                Functions.Notify("Kéo vật", "Beta: vật bị anchor chỉ di chuyển ở máy bạn, server có thể không nhận", "info")
+            end
+            local Pivot = Obj:IsA("Model") and Obj:GetPivot() or Obj.CFrame
+            local Info = Moved[Obj]
+            if not Info then
+                Info = { CF = Pivot }
+                Moved[Obj] = Info
+            end
+            Info.Stamp = Frame
+            local NewCF = CFrame.new(TargetPos) * (Pivot - Pivot.Position)
+            if Obj:IsA("Model") then Obj:PivotTo(NewCF) else Obj.CFrame = NewCF end
+            return
+        end
+
+        if not Owned then return end
+
+        if Obj:IsA("Model") then
+            local CF = Obj:GetPivot()
+            Obj:PivotTo(CFrame.new(TargetPos) * (CF - CF.Position))
+        else
+            Obj.CFrame = CFrame.new(TargetPos) * (Obj.CFrame - Obj.Position)
+        end
+        for _, P in Movable do
+            if Held[Kind][P] == nil then Held[Kind][P] = P.CanCollide end
+            P.CanCollide = false
+            P.AssemblyLinearVelocity = Vector3.zero
+            P.AssemblyAngularVelocity = Vector3.zero
+            Stamp[P] = Frame
+        end
+    end
+
+    local function ItemOk(Obj)
+        if Seen[Obj] or not Obj.Parent or SkipItems[Obj.Name] then return nil end
+        Seen[Obj] = true
+        local Rec = GetRec(Obj)
+        if not Rec or #Rec.Prompts == 0 then return nil end
+        for _, P in Rec.Prompts do
+            if P.Parent and P.Enabled then return Rec end
+        end
+        return nil
+    end
+
+    Connections.PullLoop = RunService.Heartbeat:Connect(function()
+        Frame += 1
+        local Want = State.PullItems or State.PullDrawers
+        NetSet(Want)
+        if Want and sethiddenproperty then
+            pcall(sethiddenproperty, LocalPlayer, "SimulationRadius", math.huge)
+            if State.PullDrawers then pcall(sethiddenproperty, LocalPlayer, "MaximumSimulationRadius", math.huge) end
+        end
+        local Root = RootPart
+        local Blocked = not Root or not Root.Parent or State.Freecam or Functions.GetMinecart()
+            or (Character and Character:GetAttribute("Hiding") == true)
+        local Range = State.PullRange
+
+        if State.PullItems and not Blocked then
+            table.clear(Seen)
+            local Slot = 0
+            local function Try(Obj)
+                local Rec = ItemOk(Obj)
+                if Rec and (PosOf(Obj) - Root.Position).Magnitude <= Range then
+                    Slot += 1
+                    Pull("Items", Obj, Rec, Root, Slot)
+                end
+            end
+            for _, Obj in Objects.Items do Try(Obj) end
+            local Drops = Workspace:FindFirstChild("Drops")
+            if Drops then for _, Obj in Drops:GetChildren() do Try(Obj) end end
+            Sweep("Items")
+        else
+            Release("Items")
+        end
+
+        if State.PullDrawers and not Blocked then
+            local CR = tonumber(LocalPlayer:GetAttribute("CurrentRoom"))
+            local RCF = Root.CFrame
+            local Look = Vector3.new(RCF.LookVector.X, 0, RCF.LookVector.Z)
+            Look = Look.Magnitude > 0.01 and Look.Unit or Vector3.new(0, 0, -1)
+            local Target = CFrame.new(Root.Position + Look * 3) * (RCF - RCF.Position) * CFrame.Angles(0, math.rad(180), 0)
+            for I = #Drawers, 1, -1 do
+                local Obj = Drawers[I]
+                if not Obj.Parent or not Obj:IsDescendantOf(Workspace) then
+                    table.remove(Drawers, I)
+                    DrawerSet[Obj] = nil
+                elseif DrawerRoomNum(Obj) == CR then
+                    local Main = Obj:FindFirstChild("Main")
+                    if Main and Main:IsA("BasePart") and not Main.Anchored
+                        and (not isnetworkowner or isnetworkowner(Main)) then
+                        Main.CFrame = Target
+                        Main.AssemblyLinearVelocity = Vector3.zero
+                        Main.AssemblyAngularVelocity = Vector3.zero
+                    end
+                end
+            end
+        end
+    end)
+
+    SecPull:AddSwitch("[Beta] Kéo vật phẩm", false, function(S)
+        State.PullItems = S
+        if not S then Release("Items") end
+    end)
+
+    SecPull:AddSwitch("Kéo ngăn kéo", false, function(S)
+        State.PullDrawers = S
+        if S then EnsureDrawerWatch() else Release("Drawers") end
+    end)
+
+    SecPull:AddSlider("Tầm kéo", 5, 100, 40, function(V) State.PullRange = V end)
+    SecPull:AddSlider("Khoảng cách trước mặt", 2, 10, 4, function(V) State.PullDistance = V end)
+end
+
 function Functions.HandleCharacter(NewChar)
     if Connections.MainHandler then Connections.MainHandler:Disconnect() end
 
@@ -2850,7 +3315,7 @@ end)
 end
 
 do
-    local Ok, Err = pcall(Modules.ObjectHandler.Init, {
+    Modules.ObjectHandler.Init({
         State = State, Functions = Functions, Objects = Objects, Connections = Connections, ObjConns = ObjConns,
         Globals = Globals, ESP = ESP, FakePrompts = FakePrompts, Reg = Reg, RandStr = _RandStr,
         Entities = Entities, ItemNames = ItemNames, LockPromptNames = LockPromptNames,
@@ -2859,16 +3324,6 @@ do
         GetFloor = function() return Floor end,
         GetRootPart = function() return RootPart end,
     })
-    if not Ok then
-        for _, C in pairs(Connections) do
-            pcall(function()
-                if typeof(C) == "RBXScriptConnection" then C:Disconnect() elseif type(C) == "thread" then task.cancel(C) end
-            end)
-        end
-        for _, G in ipairs(HubGuis) do pcall(function() G:Destroy() end) end
-        pcall(function() ScreenGui:Destroy() end)
-        return
-    end
 end
 
 do
@@ -2883,26 +3338,8 @@ do
         GetRefs = GetRefs,
         GetMainGame = function() return Functions.GetMainGame() end,
     }
-    for _, Name in ipairs({ "MinecartAutoDrive", "AutoDamseek" }) do
-        local Ok, Err = pcall(Modules[Name].Init, ModuleCtx)
-        if not Ok then
-            for _, C in pairs(Connections) do
-                pcall(function()
-                    if typeof(C) == "RBXScriptConnection" then C:Disconnect() elseif type(C) == "thread" then task.cancel(C) end
-                end)
-            end
-            for _, G in ipairs(HubGuis) do pcall(function() G:Destroy() end) end
-            pcall(function() ScreenGui:Destroy() end)
-            return
-        end
-    end
-    if Modules.AutoDoor then
-        local Ok = pcall(Modules.AutoDoor.Init, ModuleCtx)
-        if not Ok then
-            pcall(Modules.AutoDoor.SetEnabled, false)
-            Modules.AutoDoor = nil
-            State.AutoDoor = false
-        end
+    for _, Name in ipairs({ "MinecartAutoDrive", "AutoDamseek", "AutoDoor" }) do
+        Modules[Name].Init(ModuleCtx)
     end
 end
 
@@ -3246,6 +3683,7 @@ Connections.CharacterAdded = LocalPlayer.CharacterAdded:Connect(function(NewChar
 
 function Functions.Unload()
     pcall(Functions.UnloadGraphics)
+    pcall(Functions.ReleasePulled)
     for _, Mod in pairs(Modules) do if type(Mod.Cleanup) == "function" then pcall(Mod.Cleanup) end end
     pcall(Functions.SetFreecam, false, true)
     pcall(SwapDamageRemotes, { "Screech", "Shade", "A90", "Surge" }, false)

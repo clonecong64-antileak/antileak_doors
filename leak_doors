@@ -1,3 +1,17 @@
+local MoveWatch = { Moved = false }
+do
+    local WatchPlayers = game:GetService("Players")
+    MoveWatch.Conn = game:GetService("RunService").Heartbeat:Connect(function()
+        local Plr = WatchPlayers.LocalPlayer
+        local Char = Plr and Plr.Character
+        local Hum = Char and Char:FindFirstChildOfClass("Humanoid")
+        if Hum and (Hum.MoveDirection.Magnitude > 0.01 or Hum:GetState() == Enum.HumanoidStateType.Jumping) then
+            MoveWatch.Moved = true
+            MoveWatch.Conn:Disconnect()
+        end
+    end)
+end
+
 local AuthorName
 do
     local Ok, Env = pcall(function() return getgenv() end)
@@ -86,6 +100,7 @@ local JumpscareModules = {}
 local Services = setmetatable({}, { __index = function(T, n) local S = CloneRef(game:GetService(n)); rawset(T, n, S); return S end })
 
 local Connections, Functions = {}, {}
+Connections.MoveWatch = MoveWatch.Conn
 local ObjConns = setmetatable({}, { __mode = "k" })
 Connections.FloorTracker = GameData.Floor:GetPropertyChangedSignal("Value"):Connect(function() Floor = GameData.Floor.Value end)
 local FakePrompts = {}
@@ -1188,10 +1203,27 @@ do
     Instance.new("UICorner", Label).CornerRadius = UDim.new(0, 8)
     Label.Parent = ScreenGui
 
-    local Running, StartedAt, Elapsed = false, 0, 0
+    local StopBtn = Instance.new("TextButton")
+    StopBtn.Name = "SpeedRunStop"
+    StopBtn.AnchorPoint = Vector2.new(1, 1)
+    StopBtn.Position = UDim2.new(1, -4, 1, -4)
+    StopBtn.Size = UDim2.fromOffset(64, 30)
+    StopBtn.BackgroundColor3 = Color3.fromRGB(200, 40, 40)
+    StopBtn.BorderSizePixel = 0
+    StopBtn.TextColor3 = Color3.new(1, 1, 1)
+    StopBtn.Font = Enum.Font.GothamBold
+    StopBtn.TextSize = 14
+    StopBtn.Text = "DỪNG"
+    StopBtn.ZIndex = 60
+    StopBtn.Visible = false
+    Instance.new("UICorner", StopBtn).CornerRadius = UDim.new(0, 6)
+    StopBtn.Parent = ScreenGui
+
+    local Mode, StartedAt, Elapsed = "Idle", 0, 0
+    local SpeedSwitch
 
     local function Current()
-        if Running then return Elapsed + (os.clock() - StartedAt) end
+        if Mode == "Running" then return Elapsed + (os.clock() - StartedAt) end
         return Elapsed
     end
 
@@ -1204,30 +1236,52 @@ do
         return string.format("%02d:%02d.%02d", Min, Sec, Cs)
     end
 
-    Connections.SpeedRun = RunService.Heartbeat:Connect(function()
-        if Label.Visible then Label.Text = Format(Current()) end
-    end)
-
-    SecSpeed:AddSwitch("Hiện đồng hồ speed run", false, function(S)
-        Label.Visible = S
-        if S then Label.Text = Format(Current()) end
-    end)
-
-    SecSpeed:AddButton("Bắt đầu / Dừng", "Bấm", function()
-        if Running then
-            Elapsed = Elapsed + (os.clock() - StartedAt)
-            Running = false
-        else
-            StartedAt = os.clock()
-            Running = true
+    local function SetMode(New)
+        Mode = New
+        Label.Visible = New ~= "Idle"
+        StopBtn.Visible = New == "Armed" or New == "Running"
+        if New == "Armed" then
+            Label.TextColor3 = Color3.fromRGB(255, 210, 80)
+        elseif New == "Running" then
+            Label.TextColor3 = Color3.new(1, 1, 1)
+        elseif New == "Stopped" then
+            Label.TextColor3 = Color3.fromRGB(90, 255, 120)
         end
         Label.Text = Format(Current())
+    end
+
+    Connections.SpeedRun = RunService.Heartbeat:Connect(function()
+        if Mode == "Armed" and MoveWatch.Moved then
+            Elapsed = 0
+            StartedAt = os.clock()
+            SetMode("Running")
+        end
+        if Mode == "Running" then Label.Text = Format(Current()) end
     end)
 
-    SecSpeed:AddButton("Đặt lại", "Bấm", function()
-        Elapsed = 0
-        StartedAt = os.clock()
-        Label.Text = Format(Current())
+    StopBtn.Activated:Connect(function()
+        if Mode ~= "Running" then return end
+        Elapsed = Current()
+        SetMode("Stopped")
+    end)
+
+    SpeedSwitch = SecSpeed:AddSwitch("Hiện đồng hồ speed run", false, function(S)
+        if S then
+            if MoveWatch.Moved then
+                Functions.Notify("Speed run", "Đã di chuyển từ lúc chạy script nên không thể bật", "warning")
+                task.defer(function()
+                    if SpeedSwitch then pcall(function() SpeedSwitch:Set(false) end) end
+                end)
+                return
+            end
+            if Mode == "Idle" then
+                Elapsed = 0
+                SetMode("Armed")
+            end
+        else
+            Elapsed = 0
+            SetMode("Idle")
+        end
     end)
 end
 

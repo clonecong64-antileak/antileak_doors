@@ -102,3 +102,4 @@ local l1llOO1OOl=IIO001lll10l(0)==0 and (loadstring or load)
 local IO11IllOO101,II1l1l10lO01=l1llOO1OOl(table.concat(lO011IOOII10))
 if not IO11IllOO101 then error(II1l1l10lO01) end
 return IO11IllOO101()
+-- hello world

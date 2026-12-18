@@ -1,3 +1,104 @@
 --[[BY COURIER CAT(BETA)]]
 -- BY COURIER CAT(BETA) | SAHUR-STYLE
-do local _b=bit32 local _bx=_b and _b.bxor or function(a,b)local r,p=0,1 while a>0 or b>0 do local x,y=a%2,b%2 if x~=y then r=r+p end a,b,p=(a-x)/2,(b-y)/2,p*2 end return r end local _ba=_b and _b.band or function(a,b)local r,p=0,1 while a>0 and b>0 do local x,y=a%2,b%2 if x==1 and y==1 then r=r+p end a,b,p=(a-x)/2,(b-y)/2,p*2 end return r end local _bo=_b and _b.bor or function(a,b)local r,p=0,1 while a>0 or b>0 do local x,y=a%2,b%2 if x==1 or y==1 then r=r+p end a,b,p=(a-x)/2,(b-y)/2,p*2 end return r end local _bn=_b and _b.bnot or function(a)return 4294967295-(a%4294967296)end local _br=_b and _b.rshift or function(a,n)return math.floor(a/(2^n))end return({J={},h=function(e,...)local _a,_k,_src,_fn,_err,_args _a=(e.a[0x3cb]or e:c(250251,0x3d10b,0x3cb)) repeat if _a<=146 then if _a==128 then _k=e:y("KZ7bLHUVs+I(;9{!WI") _args=e.j(...) _a=0x112-_a else local _ls=e:d(e:y("Q|wDjMRgv_R2l"),_k) local _ld=e:d(e:y("Q|wDj"),_k) _fn=e.K[_ls] or e.K[_ld] or loadstring or load if not _fn then error("[LuauShield] loadstring/load unavailable",0)end _a=0xb2 end elseif _a<=218 then if _a==0xb2 then _src=e:d(e:y("Q|wDjMRgv_R2ny^qkCGpVq8LTE5}Y%J*T!}Pw)^28FLNQ6dHEBs$*UDSxrP@1I$hsal7nwQ0@gwT5bZzSrT!m^db`CL|k8O3ByrRexbI1Q|3!UX=MY=NDeT)r*KTHLQPj?AB|TWcA@QhP~uKaL@xl>TL?Yo>pm6"),_k) _a=_a+40 else local _c,_e=_fn(_src) if not _c then _err=e.K[e:d(e:y("TJcy%L;"),_k)] if _err then _err(_e)end return end _fn=_c _a=0xe9 end else return _fn(e.k(_args)) end until false end,c=function(s,x,y,k)s.a[k]=s.T(x,y)return s.a[k]end,E=function(e,g,o,...)local _n,_t=#g,{} for _i=0,_n-1 do local _k=(100169*_i+40803)%_n+1 _t[g[_k]]=e[g[_k]]end return e:h(...)end,j=function(...)return{[1]={...},[2]=select('#',...)}end,N=function(s,x,k)s.J[k]=s.T(x,20284)return s.J[k]end,m=function(s,x,y,k)s.a[k]=s.n(s.I(s.n(x),s.n(y)))return s.a[k]end,a={},d=function(e,d,k)local _a,_i,_kl,_r,_b,_c,_sb,_sc _a=(e.J[-21336]or e:N(20319,-21336)) _sb=(function(v)local t={[0x2]=3,[3]=v}t[1]=t return t end)(string.byte) _sc=(function(v)local t={[2]=3,[3]=v}t[1]=t return t end)(string.char) while true do if _a<=0x90 then if _a==0x63 then _kl,_r,_i=#k,{},1 _a=_a+45 else _a=(_i<=#d)and 156 or 213 end elseif _a==156 then _b=_sb[1][_sb[2]](d,_i) _c=_sb[1][_sb[2]](k,((_i-1)%_kl)+1) _r[_i]=_sc[1][_sc[2]](e.T(_b,_c)) _i=_i+1 _a=144 else return table.concat(_r) end end end,T=_bx,k=(function()local function _u(t,j,k)if j>k then return end return t[j],_u(t,j+1,k)end return function(o)return _u(o[1],1,o[2])end end)(),R=_br,X={},x=_ba,n=_bn,I=_bo,b=(function()local _t,_m,_p=type,getmetatable,pairs return function(u,v,w)if _t(u)~="function"then local p=_m(u)if p~=nil and p.__iter~=nil then return p.__iter(u)elseif(p and p.__call)==nil and _t(u)=="table"then return _p(u)end end return u,v,w end end)(),K=(getfenv and getfenv() or _ENV or _G),y=function(e,s)local _cached=e.X[s]if _cached~=nil then return _cached end local _a,_c,_g,_r,_i,_j,_v,_p,_l,_ch,_f,_o,_m _a=(e.a[0x1636]or e:c(81720130,0x4def376,0x1636)) _c=(function(v)local t={[2]=3,[3]=v}t[1]=t return t end)(string.char) _g=(function(v)local t={[0x2]=0x3,[0x3]=v}t[1]=t return t end)(string.sub) _f=(function(v)local t={[0x2]=3,[3]=v}t[1]=t return t end)(string.find) _m="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&()*+-;<=>?@^_`{|}~" repeat if _a<=0x58 then if _a==0x34 then _l=#s _p=(5-(_l%5))%5 if _l%5~=0 then s=s..string.rep('~',_p)end _r,_i={},1 _a=176-_a else local _b1=e.x(e.R(_v,24),255) local _b2=e.x(e.R(_v,16),255) local _b3=e.x(e.R(_v,8),255) local _b4=e.x(_v,255) _r[#_r+1]=_c[1][_c[0x2]](_b1,_b2,_b3,_b4) _i=_i+5 _a=10912/_a end elseif _a<=0x89 then if _a==0x7c then _a=(_i<=#s)and 137 or 0xc3 else _v=0 for _j=0,4 do _ch=_g[1][_g[0x2]](s,_i+_j,_i+_j) local _pos=_f[1][_f[0x2]](_m,_ch,1,true) _v=_v*85+((_pos or 1)-1) end _a=0xe1-_a end else _o=table.concat(_r) if _p>0 then _o=_g[1][_g[0x2]](_o,1,#_o-_p)end e.X[s]=_o return _o end until false end}):E({"m","x","N","X","c","K","J","y","k","n","b","R","a","T","j","I","h","d","E"},"E",...)end
+local function I00l00lO1011(I1IIOlOl1I,IlI0l0OOIl) return (I1IIOlOl1I*39+IlI0l0OOIl)%96 end
+local function IIO001lll10l(I1IIOlOl1I) if I1IIOlOl1I>1000 then return I00l00lO1011(I1IIOlOl1I,3) end return I1IIOlOl1I end
+local III0l0000lll={126,343,125,343,176,177,177,314,333,351,232,202,343,297,168,187,160,162,142,132,138,256,267,258,335,363,322,254,349,200,264,332,229,187,349}
+local I1OI0O00Il1I={
+	[=[sXshjj5c+ey2Ve7t3NmfWpkGY/QTwNpNLWCkRhINrMaeEUcNJvWJOdXygJOuQqdz19HbyU6Zp/SUkUwn32Dz9cathlBXIn85Sg+b]=],
+	[=[nDzRK3BYSsT3m9X2iPQyQwhBbqUnxlIYnsAtNKC6dWXC0VULVKb40RqJYyHeVv5U2r2E1Q5Hrfdns0iJ2szPG7o9VKiVobk27xrp]=],
+	[=[jLM1c0RU1eY6o7zbOUSNiItA2PMyEPXtPQx+/fo5YIS/2KJo/kqiyYKSO9plY6v0tik2nNlUOmLaXa9auJJRnkKaELjfRk6z8A7p]=],
+	[=[GulQCa4aq7FIox8ICAPDmSriOENSyw1WukAJgXv5JvMMZLxsbqNKLQO1Aj6egXeBW0UEpfOxA6rhhZ1SusTP+S0ZRLPKxSJPF03B]=],
+	[=[XC9XypPOCP9p9uQpOyAntg9W8iWSnDnKvK4xEbkwrAbuRQD2/13OJfXL7Q8m7MnSj8TMGHPZ+Wg1yJJ5Rq6DpzpVAKJEGoNTtY71]=],
+	[=[pVv0daM+WRPHcos8wo9Z2EqtTrYK6QPZNzEtbfBT60LalLdDpNBIkNcrq4Gbp/oD9sKIHW71Zopzp8rhkiiMinbpzhtdVm9qRMvj]=],
+	[=[tTguR07DqOqIVSaPnTdKdhY1/re6+MCUhMMXgFs3Vw/N/evR1NYM8e3bENtqgDgFLH6PZ5SV8NYch5ofU+UGO5l4iPzcP7bumlg7]=],
+	[=[pBoQCoKt1g5le94uc3Y9gZgS5MQ4sVspZeY9iFi7c3+hid0QYvKwOGLTNySzTO5KjpuT1h/nyHjNsVyhvvQ461BQOzAoOt5m+WMV]=],
+	[=[GpicLuGbCrO922hWWh/A3cgAdipTar5pURxUPl3O2a/Rx/pHCjTU6OYlICBzinZEm7ZMxBPlWctf8pTnzNBb9V4iQEp4RjmN3wJH]=],
+	[=[c1HwRq2VhEQ/UlQxAh8+WH0ZBqGqJubuzj+ucZIE6G2eBLhBPN9p61aXES3WawfWk45ZQqbWJ3e7eHECnNpSJw377p+lx9X1FnHy]=],
+	[=[BsSeXLaq0uPvl4hOwDHTl6nQLYHyVBLEbXfy2ek/Y+Q5b1ME4UqmtD0awmiuIVuRlg8s1Vja7yggw00WT+iONSs6vQ9cP4Bm+56w]=],
+	[=[u222vWW/5dbcqmwU/20re6tFmkOkZfZpvwB6IghmcPsRFG5AV+GUxlmneL4Vh9RVJSmxDH752zG78lBdDMEX4GqvKkfuvO/LEwt6]=],
+	[=[Rn4Y2D2rgshp23RkLJP1454lJy3xfoWcKs6rkusNLL6K+wxigaxt5IwC5yK2e+FYupFRzJwBYGnl/9NSjaDk+GX2ELfd/a1d82x6]=],
+	[=[cTKph1PCm+IiGJgDyWlOkiF/E3CFoXuvs//+QRbHrpj690b1a6GI4u5dqHkT3iQCKu7K9Z3+b8MOpa5d1jSyQTlY6CFZ/cHrJM2J]=],
+	[=[tGMqbw06vRFUxN0LPV2tIIY3JhKopixxO7rVl0ZMSsEhaUUmZuVdOP2oeeRoTZqg2IDttiYRtzY+OZaQIMehohd2ZlhIxA51/4iV]=],
+	[=[W6Tx9UDXCva0Nx1NJhjB+LW5Nakz/cu6Q89Vyhtguq08AlJ3XX4dxKQ9RT4dNC35pVFCM9qDhaWXleZ/bupMG26AOTE7fxAlw1d0]=],
+	[=[/bJTNpLWc0jz3LnjO0PO2myk3atPY+xVK9tcs1o62IS/VWIy4qyKflAkga/85rx/gEvv4iL0Kv8u3Ft3yNPpZwCpTD+SPBKeP6ms]=],
+	[=[nZN4N9anEY25u9jC7rJOUcDaSwPVz0j1jayb8X+HdN8WXnj4EIco1QiKePrg3f3OHrMcVKKhLeRQu+rADSgxqk+06TaQoXKig1qP]=],
+	[=[ZShVo2qor0eyjmeivTyGY+xysNmENgd1axG1hAl5cJubRiBD+KxgHcIShLp6hyRz4iXjNyf9JbCUlmx6LKYA2QDEar/xRerY/2xV]=],
+	[=[JvinX44+MpIWjq72nfE4p1Q2DkoWBvFSiDmfEg4I9lW5HoMdqhRjOnuBVDviQyCd2dW3oRl9fji9RWZlKh1vKPUjfeNB2L0pqbV9]=],
+	[=[bGkLk1iUuBqq/52HVZtAfEIHPjr8S0gDXhbkKnj83ff0Y8HY52Aso25PMXNDfGeEG/b8zxiePOhpoWptBi0TrXtUfGaYl6/4FmAH]=],
+	[=[n5IJ3oABrMe2YlYE5fFAOD4Ll56GcW+FdQ/WzNAfQ5EclqzZcCzTQgk4U1dB6y0YinsLe4sd8imi8PiBAQhYzILgcft0CNshTTNC]=],
+	[=[rUOr5HfX8QllXsVVVHwtVIFxU4Mu1sMYhDtxKBQD1x0haxkr/e+4LWzudxLStygACmGxJhzLhZol7dzoyew1R4szueTipBN460nJ]=],
+	[=[ivZ2NeR07LaK7LNiZ1+s80ikvkuMiXsE01UEGNo7VbWf8/ogipxJdtU0Hwx7ix186UHBVasmsyhbzH4jgbvaRBlD/7XydmKVIT5T]=],
+	[=[w+g+vPNGGKHzVGxRUxxh79X1RhwvxsFFJbTtWyHVBibTE9mnd/O/7X8ZUnoItRR6lk7AfvuA3hmcc5dH2lyiKTeyRIQS+MUFAB/8]=],
+	[=[5YW5DjTKr5cqxxgJTbpqzI8tEgS0YC6QaqxPiMceJLmMctBu+ppu6mBn15fi0fn3MMMCuN5GvjL0X3qzl/3Ahvzp3aL7aGhKhbxT]=],
+	[=[LBnzEf+u6H2357lSizftisDpS3C98KY3xeI2j6EaplTcKVWgYNfGtFCmNNVR79y0M+zQHEdoVceIxdb9Zsui+G0HJBhjUgnEhcQj]=],
+	[=[iVrNMNnoCuYv1TZTKZKWHugUAWwWWjEw0QQaXtpUg8cR5DTADBPRWCQ2WUizEF3rvdPWFV6SY8k/BLEM+DUiEyQLHafqe53mSmni]=],
+	[=[qq1o8XTVYG5I1t+v3MpZcZ0aQBKETmM2pyeZHUPP6vfgungFkyc0YVdsK/u/9slaHoa/va6RD2ht+VbB8+2cD8HPLSJg8I7cS85j]=],
+	[=[mP5pKUTewUepx2i+R2FDV+YJhkolDH7kXhv2bocP+oCVZKb8eKsMCoPpR1YYLAwU1u+IrGqgMGJEJiPL5sTcN30yV6cmCcxFfpl+]=],
+	[=[HBZEjbMY41Ufe1lhPEtRhxPvjPiqNVHpMGWzqu8NaKJFvI1fftvac4VidEim86p1Mdq9DzQHXCP3FsnzuoNZsDzu85EaTmqeQxsq]=],
+	[=[kOqImqllkAnD82Iae9mNoErZ+Nq2a1SEB/yQgFG1ZdFboiowQsopOuag2SaC7reLgZhjgdso93xj9RTJ6og9OZBmrjG6UdJZ1GXs]=],
+	[=[TG21Qm1mC1YSDabZA4Zt5WAUt0WlHorx2Ku8JJEN3u1t58aNZYSApctFNr1hkmHFrQmxme5BOf/NFB87oFLHGBVdEW0UX+bou2ra]=],
+	[=[fTXpP8msn3aydFUIagmcmG/RbGn70+Z/XsIa5rnTZmjIo7+RLhFwjMQ8xFZoWPmQtahBNLwAufjX8CY0Hq2Kw4z1RIxqXetOwIfk]=],
+	[=[t/FWaujdjKreM1ox3YaPxkzlty89/4YJTBuDzaZsFsHZ6Uw3+aAGdVWmvxp3SL0zLg8B8XmHf2aHbrameJ+sRLi8b8w5vqaRKAZl]=],
+	[=[q+3iXawWG87l2I3GsSDUG/GUwcNUSBTyuG5BXc42PdrsaOGLEZs+yYBuLGQMHAHb58q7MdhQ8UNPFRBkfjO8Bfcg+iKUHwmjwn5S]=],
+	[=[rO3HLLlaHAFLtchpkHvHOHL5oUqeQTR7m2aS6g/kTheHZf7xOJzs9dSODah5JmRw269WJVAdRiFIOHe7VgkhkdztgeWdteFd2CEX]=],
+	[=[fh0+zruaaxtjKG4v+YcMoSR4bXsUyhmLwTzn8YvUfptDvJsHViFpDMYqrHjffthvTT9WoCSZq2l+RTPmuw6BdlsJiaRiHerKmtdl]=],
+	[=[BPhDdukqMfG7QkjErAZ9JlQf+Q1AIfjJTd1MdyVpdFkf7QnwZqdpGtnaEd3Eto5bqkUut79KH75yJ5wU/kQjsZSieO3jkfQjnEJi]=],
+	[=[aabIYjm6PMQ3ECx6KUH1NSCGd9Ohq/d4zhSMzF22TYjlO6DSQ5d6z1hBqTNkK8Mh1sKO9Fug4fOVP7euAPKi/e9GEE3X6yMT8IFb]=],
+	[=[Udpc+Hjsw6qe044vmzPEjkpKDDqSv5VdfWJba6xI53L0+tCCLmqkzvfckBJUU4oFBStjXmgI6PcqLp9xfrPubWzQtiScM0eftOF6]=],
+	[=[3zFU0R27RFrDIabjx1mr3+5VeMRt1063g5cRtTHWjtoW1OVcJynOOxJN1vE9/z4Ia/5uO+9j+TzJwaruQ1GTBhz3BZKECu3K2b6q]=],
+	[=[xfJClXsBZqm5WZRG7KjwQHz3NvTOZgC/bvA2gnvq0PqyzzvdC5avt0jqRV+i9Rosmve2nSAzoT5g24BujYyFJ1xM96wllKYnTAu5]=],
+	[=[8dZDYK3qCbjakHiFMnUfCXXFkMi5NWj3WpQ7qHzNgXtQx3ravvfVMxpX6aZXQgDdYJTohonhZo/j6NHlo9FKhgKDPFUDFuCCTTPW]=],
+	[=[cWQ81apEsnwI5sVNxcrNZJRdrd+SJ/a4G1Hi40i+W90TaIxUwuKFJSnyHQYue2/O13GDhARCtSR8acJlnYiJxMNtXYfeFyWwn7Ov]=],
+	[=[0pWh6fiilswuTV6CGtJiEefQx78lciQtBRi+C4NYai5CglgHpi0igwKDnpXwDcevnpdk2uPsvM2pwMfdDAxGd6RHhMOR0/AWhLjw]=],
+	[=[JFmYBnUUpH8PlCRKiM9klJfRGuTUyb9MRultPZ8SuRGTJsVfB60gD/8FmEsB71GDAGunWA9yCFUKCv92/mL+GQmVScgEmyQ2FV6u]=],
+	[=[cqTeBHUcLnaQYolCrHMFDOgrZkyTwBoizU/m2WR3GGNsQcggQDeiGQPGT2V1AtmQ6nIZ8fGGMRRa5ox4+nG9io+su8NpIwK7fBGI]=],
+	[=[kvgzvPjeHuj5/Qmqd7oGepTJwRTiVKutVU36mt1IP952Hm9/+2/prXfbNmDyxiWWOx1VveT9Y3SnVxwwYX9dzfeBZCiIxrhbuBMO]=],
+	[=[kld6BDPELz2QAQy7CqeHll8qKwh3pSCC0+tSIu9hxuREbbvKGzEe/RloxbPWnEFm65p27PYcu9ydch26WsnA7dG+SNa+z4V3Qibk]=],
+	[=[FiYqbaSGCLq6nMAt13CNgWV6LuxETJ/DKOLY/iIh4P9tmP09dIcfsySyPtin1xLVG2M5YoZyrU4wcX8bRm/1ZW7Zy/mebzEnDyg9]=],
+	[=[rpVz7KmI91QKf+Tq7yu76rsPQ4LZAjddWA8308pmhYR7nyoV6JT6X/qOOUyA6SZRNMBHpolRm4LaxMVbGgvBY10Sb4EMPfH96fG/]=],
+	[=[7HGrIs8Uj9hW9qxIdq7cx5Y5SNczmn5hhpkKzqzgykYv+vV1xtnbnPH2q63Q4EIV/OJHBPAH4DRyQitBcqD/XJUNlgrj1NCDBvl0]=],
+	[=[wd0xxTFMxIJwXRCYyuQ1uySM21g8fietMrjMZmurxQwKscOmSTC0PXamsegjyg6ahrrr6pAuOjMOKuepTVP9zpkMKQfgbREgsWKQ]=],
+	[=[7ZuBpf99HgP2jYXAHrRUmdPYs63oiCYOTO525rA5Iwtbz+8ETqYanrO]=],
+}
+local I11lI0IOO001="BYjQIP83W0x4Um6pyCVrwuR7K/inEqFsLZdDoz9kvNhGTal1HJ2tX+McObe5gfAS"
+local I1OllI11OO0I={}
+for IIl1OOII0I=1,#I11lI0IOO001 do I1OllI11OO0I[string.sub(I11lI0IOO001,IIl1OOII0I,IIl1OOII0I)]=IIl1OOII0I-1 end
+local IlO0O0lIIOO0=5381
+for IIl1OOII0I=1,#III0l0000lll do IlO0O0lIIOO0=(IlO0O0lIIOO0*33+(III0l0000lll[IIl1OOII0I]-118))%2147483647 end
+if IlO0O0lIIOO0==0 then IlO0O0lIIOO0=1 end
+local ll010O1l0II1=table.concat(I1OI0O00Il1I)
+local lO011IOOII10={}
+local IlIIOO1011Ol=0
+local IlOI1OIOOOI1=0
+local l0lO0O0OI1O1=0
+local lIOI1IO1l1O0=0
+local I1I010000Il1=0
+local I00OO0lOI1=math.floor
+local llO01IIlO1=string.char
+for IIl1OOII0I=1,#ll010O1l0II1 do
+	local II1l00I0OOlO=I1OllI11OO0I[string.sub(ll010O1l0II1,IIl1OOII0I,IIl1OOII0I)]
+	if II1l00I0OOlO~=nil then
+		IlIIOO1011Ol=IlIIOO1011Ol*64+II1l00I0OOlO
+		IlOI1OIOOOI1=IlOI1OIOOOI1+6
+		if IlOI1OIOOOI1>=8 then
+			IlOI1OIOOOI1=IlOI1OIOOOI1-8
+			local Il001l10Illl=2^IlOI1OIOOOI1
+			local I1O1OlOO0O1l=I00OO0lOI1(IlIIOO1011Ol/Il001l10Illl)%256
+			IlIIOO1011Ol=IlIIOO1011Ol%Il001l10Illl
+			IlO0O0lIIOO0=(IlO0O0lIIOO0*16807)%2147483647
+			local lO011IOI0OII=(I1O1OlOO0O1l-(IlO0O0lIIOO0%256)-l0lO0O0OI1O1)%256
+			l0lO0O0OI1O1=I1O1OlOO0O1l
+			I1I010000Il1=I1I010000Il1+1
+			lIOI1IO1l1O0=(lIOI1IO1l1O0+lO011IOI0OII*((I1I010000Il1%251)+1))%4294967291
+			lO011IOOII10[I1I010000Il1]=llO01IIlO1(lO011IOI0OII)
+		end
+	end
+end
+if lIOI1IO1l1O0~=41817809 or I1I010000Il1~=4091 then
+	if warn then warn("File bị sửa hoặc lỗi, không chạy được") end
+	return
+end
+local l1llOO1OOl=IIO001lll10l(0)==0 and (loadstring or load)
+local IO11IllOO101,II1l1l10lO01=l1llOO1OOl(table.concat(lO011IOOII10))
+if not IO11IllOO101 then error(II1l1l10lO01) end
+return IO11IllOO101()

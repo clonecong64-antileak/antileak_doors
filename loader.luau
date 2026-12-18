@@ -1,1 +1,105 @@
-loadstring(game:HttpGet("https://luauforge-antiraw.netlify.app/raw/G9WLXSc32V7nBbMbuFoy4zU"))()
+--loadstring(game:HttpGet("https://luauforge-antiraw.netlify.app/raw/G9WLXSc32V7nBbMbuFoy4zU"))()
+--[[BY COURIER CAT(BETA)]]
+-- BY COURIER CAT(BETA) | SAHUR-STYLE
+local function I11O00OIOI01(lll1OIl1l1,l0IOll1I1I) return (lll1OIl1l1*39+l0IOll1I1I)%98 end
+local function lllI0I1O0OlO(lll1OIl1l1) if lll1OIl1l1>1000 then return I11O00OIOI01(lll1OIl1l1,3) end return lll1OIl1l1 end
+local Il0Ol11lIll0={326,101,299,204,186,153,139,256,208,190,268,166,155,126,111,156,214,218,202,106,338,136,248,249,258,149,243}
+local II0II01OOOO1={
+	[=[zss1CzJfsE9oOKpXm6WuBYk6t2jjO2gho9RSj0EI90kc7QIcwyKRNncjktlH9QkkyY2+cyCOkvum/HAhVLOkvvb4p0H5iCAiCJMZ]=],
+	[=[VsADrKag/A1eRywAvyqrR/y1ZK2Ou49ST7gG4kq7UJ/b/eXJOfHWXbWVVXC1cmRxtFiM2LAhskLMYwoXzMIx4Gwf7AE3JUgR7UC6]=],
+	[=[3p1tTHONLj1TkWdvohA5THdJPD7utkLY7ujF/egmPcthsXDmHtwu2/qiCkhOw2PY/WQDg7oAVCccuNyrap6vb1AnMlp8iTJksaXq]=],
+	[=[pkfeeAcW5BRQPyXZZFMdVMYZkYm5bMss/wQRAs5ttV2Tu66TYTsgkVMj7JCW5ELNXi9RDPLhqqglG9WkpeyBJhthU48jBzMWadon]=],
+	[=[qvwdls9OHx9d547sZkBBDHt7oWF8FM/gcR/0IxJIOfsm4cJ/WJ1G4ridRe7YC0BFhP/kv2A3zgCCGKXxiGa8HiGbGKPjKVD5CCdr]=],
+	[=[J7b/aswboZoweqjcGOxwn/8NHNQf2PQ3WQE9IlCzFaNRwgxkb1v7eRbV+Bb8LbPuhe2CIlvkYfWY/hCPFA7sCtxpwQ41FWI5tpkF]=],
+	[=[vjuQo8n63ZO/EshRj/bP1a7bQXYk7dOMbHYG/RzQAvc56ctbh/FLrCdtXh2ROSJro7TiZu8gtwtNHONKJWstfiN1OMlyRO7+Z93D]=],
+	[=[VbsfkR6V1lAoS9RPDsvPBkW8wcPeq9FxjgnBGzxjSmzW0cup3LlfbjheNUqrpozYcirkkKL6UfWwxF4dAGmZeAKC3uxggGPnsZJU]=],
+	[=[KBLn8qa+Nii96QGXtirQVZloZNEymCVa8z+gAyDtp1m4u+Ruc85un1RmFvvfXAHb/14zcnDXLkKDwQDp1sXZewaJ5rmxnciDoqQG]=],
+	[=[S+tfIGANkmjLwU/SsrU1Yc3/w/kiv5dqbw6mYlDbH6nK7XNcfRYproCHLaU74sAhP7ybWwQLUTAhLbA1KCEBp2Id1E8J0Lj7UDtQ]=],
+	[=[1GEHCO1O6Hlq4UjGclzUZs+Lz1Y8HEQhNNQhjXIPryxFYASxkAhaoW5nLmE+YJNlA2LoFBvOqi3buwD1zelHSX3Tb7jkje1G+gBZ]=],
+	[=[ITGe9VJgmw1lP3/Lou3td/5/QCEjr4+tpeZEdeUGhAE21EggB2hVyLkW+pHorQ6HOz8PyVjJ4UGpxtrbMLriblOKSIDJ3DKtMKSm]=],
+	[=[+Dj9w2NTX0gTGbdfxGYGLpwUNEw9c1FbvWuKM61KpplkAM37F4nuUhl/BS0azojhRoorawh5M2mwwp64wJvD2ZXIASgmnybxsiT0]=],
+	[=[BxTt67MO/ZyA5K8/YpnGLcc51i0uGAQPm9/B6dH+4prONseyJDDksvDLHKFphaTg1UdcabKMY2tQYnpNkLN5Bc5WcKpnahVCaF0Z]=],
+	[=[EPBm2/gGCHdDlYmAsdwBTsGjp9BJ3nSbUNUFaWvNvfkJcQ2uDQCNdpcsJvjUDCMaRsV0vAFl7Y17FHZax0QiwB/aGsiKBiXe2PSj]=],
+	[=[oOPHR/VJtWO+o1SIdhhbo01gpr75jQXcSccaC737yiLpecgyH9xIjn6MRkVps/gqXqHGmRfR7WAudZgKolFqEBGNzYVz/FuutCf2]=],
+	[=[UFTRAsqZgIeahjEong44qOEoeOP3o76jJuoW3AoAzw0jbxdNtwT/wAtngocNxmGJRJIFAWwtmW++ExgHgotX+ZMdjjd0i6ERq2PN]=],
+	[=[eeAS/qiEvcaLwJt1oOWyC6xIwWQu7G9j5ZUm750gCY2Z3+eXKI4bc3TALiWWvZ0FOGhNBPEXtOMD7woMY3wm4UF4aLDGn3wTCdND]=],
+	[=[4Cs+jgtb2fUFtwdKsG+Z/rmSeMOuWeXa4Hhl6CEy3ALV8rKHaYZwPFEBzsVjC37MkMcktI50jgZY1JpXggI2XvuSqSPqUF/PTleo]=],
+	[=[vIhXiJdkkIWKB027Vs1UmopFJ7v+yQEgf/omlSDfW9dFXlWeK4Jal8hib/ldsxSxk0IlP8+75OKNohPOlqi69IuAW7AcAfrYy2fl]=],
+	[=[0owI4XJ5zXL3kPJY49ThIx5q2C7DbmeqvUPaj0KdM0D5n/4glB9sVygwUYeE1PLYJy9v8whi9lVILmHoisxnKAshiGLOnAbAf4yx]=],
+	[=[uPXX6UhybCD8N3zgvKA3JY2viBLLhV0UluTPRDjVMHI4j7xOa4G6Kz8zh0Sk/scc61y6ePoxG2kSc2lOMvj2ioMDn+tHj4hrs5A3]=],
+	[=[D6RmlEGHUs1N0ZnY9PLHBGP0FB9mPGiIbjxbCIouKUa8h/mcKIeH+kuRq76LWEaqpwvIErUZdbmgsnSXyH2Y7IOys+chIrZ8V/7b]=],
+	[=[j3LB8hfcr5pnHeVBpPSSsI9TibUrYk3iEIUb4DcLf2xw6hdq731Qz6yTuCX5E/q9HR3tt4vwU+cngk9WW+XHw/QTioHRPQyBkLUx]=],
+	[=[FQuMa5cjp/06nww0wH77AC6zwDYBl2U1UKV+ynlJ8W0mKDpP1mNCP1+2ayJFYrVmj5mkJMzBbxbi6iTUw/oK0q/BkyYFI0oFXh8F]=],
+	[=[oikiV5cxt6iJ1TE0xrXH1J9Fb7hEzbBjgAIMR46CQcXhNZX0iOm+WxZ+T3W3QPp9GIMsAwbSrrqBX4PrOsrydSufPZmkwh65VXay]=],
+	[=[646ypi9b+gsFmXa002YBk7sjhiADAxUQtqrF3pLgbESMfVB6x87aWFI7i1CFoNJZDqacHEEQ38//DTM4PzxB8eWbFJQa8g4e6Lyf]=],
+	[=[NnaaP8Jam1JKFaKaIRy3ZvReeYFVsLsZ22TlovHwIbF3cB4Udm3YmFsHhQD6S3oBScbfGZbHBoRItkkb3DihLoRTz8KepV0EZWlu]=],
+	[=[ycH82SNc/ozfK8ONbNXfzhrHHAiCKL9vJD+n4bcDiwZ5HROclJPU47UTfw6aE2qvHxUKwM//FSNVG0wsC0lBkArdCnKRDVvmOwHI]=],
+	[=[sQzgz+zRxe4JgyUGbxqYn2f5jA7fwYiDu1pd9lMhgwyQxRRgCDjhHk/o8bvIf2UTiQQ0/6mVvcZPrghBjOMVLP+I2wBoyjFRY1d2]=],
+	[=[VFVr6jPzo2Z3us7Fz8xHJ0Wng0upu1W0yONkjuqz+MW4lo+bQ/zspoxA++DEZO/1+43l8GF38xsVqPN7bC08OQ9TRWU/2keu9GnU]=],
+	[=[Zrr0fnZ+8B+iP7grXQ7OoHwNdFq/RCS/l685p0jhTM+kmpPwwS8F0smruhU/beXoh4pwY/vzlDZlglOfMhszfQeB6n2KusQ1L0rE]=],
+	[=[SK584YrXNxnTQnWBJP2fjOYBrEF4eXu8CR+eqGWxKb7KlFxjPSQ6yicpluhaq12zlHjJCkNqxnWWbQ5z9/5e2n2nnukTCotOi2Nz]=],
+	[=[+KM5myTiICZWa2bJeDxORJgtrPL8t8Kgz/tAcrMvvIK0xZPJRgGjZ5Tm3eUdLH7rZZyDt/bygHnEPF6B5Kh0PIC2FGeUtHOHf161]=],
+	[=[eJHol7/CgbCgGd5gbhPc2u6vUa+w0ETATcziFhvHcTi0kIuAdGFya8jDwPOH7EgFDF7WJFVEOLFaLRa/fZxs1mpPR0C+EfV2KjOw]=],
+	[=[shYY5ZUSnKxFyYCirzrThhH5vExRHCS4Yt9bAlo0MG/ocHcbqmR0x+TC+PnUByzPumr6iEsPCKmq6DXrstr6lA3rtf3+BAsLvSu4]=],
+	[=[eoVapeZXBZdkXEzVX/LJjZP7CORFY5D60UQi2uDSJam6jp3LCDciZcdn0UR/kvfUJx2DWyiXGchvj7VStaJVO32j960jznghrNTZ]=],
+	[=[U172PCOeJQVuajXbfF9C1JPAZcPxz1tQwRcDiaYPuhshFWdUjNKyE8xAroPQA1yOD6E6WkGQL0j3fclEVASSdf/72c1xn8RMJcFG]=],
+	[=[b8lmu9VQaR1YloKTBa0VcPX6l74Gyf8jCpGhAylC0HXV7I57N78MjBXBOUFPPJ45H15kD4AkoSwwoV+l+zEc7mP53kZQc7JNNvGi]=],
+	[=[TbaQ/x4CFyHmIlit/Z0uP9glee/ez91LO1RFhoSUd9k0Sk6OCY/JAPPEH00Kh6PbetUAsEcfqNFfj8wfSM89yFGXPa1KmKqGhJlW]=],
+	[=[ZDkm9PdvjCErGyo/0eBP3AcTYJG6gaU0lPopZjpawstzs1oom/4X8SCxT/xEU4nAwX52L4HfLemio7aVCclb3Tcw+ah9KQZuXa2X]=],
+	[=[X2UGelZwezy2hRkkoqgW9sMsUMGVdj4GxjIAgiKA7yBp+U5w7eFbsu/BUiRhn/9hSbh40U3ROcfVBmwnAOtJIpzE2VhgBXKdjfQP]=],
+	[=[8ILMDWE5gt74Vt8yt96nh1wAuSYtrfvsQILRRiXKyhlSV620+4mV94+0izzUb5+FeiWWzflmSBR6572ImSNnd6OqWAJcwzHgvAIh]=],
+	[=[SbkYZxsYf1ZIWsutzT+z3z8vz29fWWIgKLB1FE4wTnIEk9J5fRGS8ES6egaWyqiax/IlWKGucZT7faJ0pwY61LqotGZ3co/7RYJC]=],
+	[=[waD09s4E46jbivym/b18wVRC0/4XO7Am17YwIT+Y1dT4fDWG06rTbg+HXtox3MAZcuGO466g8sirDKXd+cg3mSwJICzEvKee5+Dg]=],
+	[=[sJe+TUrz+quwzZ5vVGNxtr+bnk95EY5ScEGdY2FkClKZ08/OqGt5uxoLf674N+PZphzwPAFJwXfnyAim1PG8ZMIdTYUTIAQv6vtp]=],
+	[=[2GjwOFtW5I8NNhjegNcOcT0KF/I8hhCF3qE4xH+hQrXS2JvRgceTvc3cVVvesbNlBeLuNyKzjVFFu9+NhZf3IGdgH5K2OxFmseMD]=],
+	[=[/Sh2EFIQbmVLgSsl+BO9NA+Wf9D9PUjlH1DGIretIy5GNPFfaNbITPqJutBLWHwA9hoZpPRa1qUp6NbtVFpZ+ZfaBLeUZSXZ/Flp]=],
+	[=[sa/ocIi1LxlxM+PekjVSbcwKnqDOWVCVmm9BjakZ0TCRfxtkUeE7QLbnPgLpLWWjyKKJBryAHd0u9qfQOowE9BAqFTVeGb+wDKdP]=],
+	[=[xn+m70nroka9VTIwlc+y+DVEx1A807PmN5lNsl7t1hZLrDfoeUbYLW8MRgWBXJceutbfoOdRjc8THgfOLS7OlBd7NtwoXxKHj898]=],
+	[=[EZx7rhOMCMtDlxM6Eg7xFMR4Ku7AngmLUlyW0UbO3Pp3iKCsRUAlJeTHtbbmK6XE/0MHKUr7VEZ/qDO9a0BjSw+A65UCVBDpb1I2]=],
+	[=[T0xsn5ALvHO+OAqti4PY4+a4c8Yw54EphmpwL7nogaueLPoNpCrh8KvBAnbElh4YLtq7e2/wWD6g3w0StXwuIOsJdJtdK78RF5us]=],
+	[=[Vk+5VI/PM5TpHc/clq4+7nkAOfIXTc/xt1F5msmwX6KzlZqqgEym2UY0Ldiv5fEirQEioQ06h8ihkZVd4QIAWI3Ah3KgoI5D7okC]=],
+	[=[xGhrGMzc33dovRiX6T2ggCgToiZHk0jReswac2mCn4IsUmeNkGoBGVUzEivuPfZwnYDoKgVDArbwrevH95j1Rcc4iXWk1Y0F4FPj]=],
+	[=[WVgGgMCxerNHMrs7]=],
+}
+local IO1ll101101I="8iA5bzGLSR46JXewY7uITfMN2jyrQOV9txaqKh3+cCEvZ/Bospd10PFkHlmDgWUn"
+local lOI001l010OI={}
+for l01O01Il0O=1,#IO1ll101101I do lOI001l010OI[string.sub(IO1ll101101I,l01O01Il0O,l01O01Il0O)]=l01O01Il0O-1 end
+local l11O100I11l0=5381
+for l01O01Il0O=1,#Il0Ol11lIll0 do l11O100I11l0=(l11O100I11l0*33+(Il0Ol11lIll0[l01O01Il0O]-92))%2147483647 end
+if l11O100I11l0==0 then l11O100I11l0=1 end
+local llOO1l100Ol1=table.concat(II0II01OOOO1)
+local ll00lIl1Oll0={}
+local I1Ol011I1OIO=0
+local lOOO0IIIO00l=0
+local I11I1l010OI1=0
+local Il00lllOOOOI=0
+local lI1Il1O11llO=0
+local I1O10OO110=math.floor
+local l01l11Il1O=string.char
+for l01O01Il0O=1,#llOO1l100Ol1 do
+	local llOl0IIIII0O=lOI001l010OI[string.sub(llOO1l100Ol1,l01O01Il0O,l01O01Il0O)]
+	if llOl0IIIII0O~=nil then
+		I1Ol011I1OIO=I1Ol011I1OIO*64+llOl0IIIII0O
+		lOOO0IIIO00l=lOOO0IIIO00l+6
+		if lOOO0IIIO00l>=8 then
+			lOOO0IIIO00l=lOOO0IIIO00l-8
+			local l0000O01OO1l=2^lOOO0IIIO00l
+			local lIllllllOI0l=I1O10OO110(I1Ol011I1OIO/l0000O01OO1l)%256
+			I1Ol011I1OIO=I1Ol011I1OIO%l0000O01OO1l
+			l11O100I11l0=(l11O100I11l0*16807)%2147483647
+			local IlO1IOlO1I0l=(lIllllllOI0l-(l11O100I11l0%256)-I11I1l010OI1)%256
+			I11I1l010OI1=lIllllllOI0l
+			lI1Il1O11llO=lI1Il1O11llO+1
+			Il00lllOOOOI=(Il00lllOOOOI+IlO1IOlO1I0l*((lI1Il1O11llO%251)+1))%4294967291
+			ll00lIl1Oll0[lI1Il1O11llO]=l01l11Il1O(IlO1IOlO1I0l)
+		end
+	end
+end
+if Il00lllOOOOI~=41130826 or lI1Il1O11llO~=4062 then
+	if warn then warn("File bị sửa hoặc lỗi, không chạy được") end
+	return
+end
+local I1lIOOI1IO=lllI0I1O0OlO(0)==0 and (loadstring or load)
+local IO1lI111O11O,l1O1O10I1l0O=I1lIOOI1IO(table.concat(ll00lIl1Oll0))
+if not IO1lI111O11O then error(l1O1O10I1l0O) end
+return IO1lI111O11O()

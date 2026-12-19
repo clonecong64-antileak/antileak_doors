@@ -1,6 +1,4 @@
---loadstring(game:HttpGet("https://luauforge-antiraw.netlify.app/raw/G9WLXSc32V7nBbMbuFoy4zU"))()
 --[[BY COURIER CAT(BETA)]]
--- BY COURIER CAT(BETA) | SAHUR-STYLE
 local function I11O00OIOI01(lll1OIl1l1,l0IOll1I1I) return (lll1OIl1l1*39+l0IOll1I1I)%98 end
 local function lllI0I1O0OlO(lll1OIl1l1) if lll1OIl1l1>1000 then return I11O00OIOI01(lll1OIl1l1,3) end return lll1OIl1l1 end
 local Il0Ol11lIll0={326,101,299,204,186,153,139,256,208,190,268,166,155,126,111,156,214,218,202,106,338,136,248,249,258,149,243}
